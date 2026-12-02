@@ -2,9 +2,21 @@
 
 _Updated at the end of every work session._
 
-## Current phase: 3, dbt init and sources (branch `feature/phase-3-dbt-sources`)
+## Current phase: 4, staging models (branch `feature/phase-4-staging`)
 
-### Phase 3: verified, awaiting commit/PR
+### Phase 4: in progress
+- [x] 8 staging views, one per raw table: renamed, typed, deduplicated across raw files on the primary key
+- [x] Single-column primary keys for composite grains (`order_item_id`, `order_payment_id`, `order_review_id`)
+- [x] Strict timestamp parsing (`to_timestamp_ntz` with an explicit format): a new format fails the build instead of becoming null
+- [x] Source typos fixed (`*_lenght` → `*_length`, D12); whitespace-only review text → null
+- [x] Tests: primary keys, not_null, accepted_values, relationships between staging models, `accepted_range` (own generic test)
+- [x] Odd values from D10 as `severity: warn` (5 warnings, all known): 9 payments ≤ 0, 2 lines with 0 instalments, 4 products at 0 g, 4 shipping limits in 2020, 2 categories without translation (13 products)
+- [x] Reconciled: row counts equal raw for all 8 tables; item price and freight totals equal raw to the cent
+- [x] SQL style: SQLFluff (dbt Labs config) + pre-commit hooks; conventions and deliberate deviations in `transform/README.md`
+- [x] Model plan for Phases 5–7 in `docs/model_plan.md`
+- [ ] Commit, PR into main, merge
+
+### Phase 3: complete (2026-11-26), merged (PR #3)
 - [x] dbt Fusion 2.0.11 Snowflake adapter supports key-pair auth (`authenticator: snowflake_jwt`)
 - [x] `olist` profile in `~/.dbt/profiles.yml`, values only via `env_var()`; dev target = `OLIST_ANALYTICS_DEV.dbt_mcosta` as `OLIST_TRANSFORMER_DEV`
 - [x] `scripts/load-env.ps1` loads `.env` into the PowerShell session (Fusion does not read `.env`)
@@ -13,7 +25,7 @@ _Updated at the end of every work session._
 - [x] 30 source tests pass: not_null keys, within-file uniqueness (`key + _source_file`), 6 relationships
 - [x] `dbt debug`, `dbt parse`, `dbt compile` clean (only warning: unused config paths until Phase 4 models exist)
 - [x] Negative control: `review_id` alone has 789 duplicates, so the reviews key is `review_id + order_id`
-- [ ] Commit, PR into main, merge
+- [x] Commit, PR into main, merge
 
 ### Phase 2: complete (2026-11-26), merged (PR #2)
 - [x] Ingestion method chosen and documented: internal stage + PUT + COPY INTO (ADR 0001), raw conventions in ADR 0002
@@ -60,6 +72,8 @@ _Updated at the end of every work session._
 | 2026-11-26 | Source uniqueness tested within a file (key + _source_file); cross-file uniqueness in staging | _olist__sources.yml |
 | 2026-11-26 | No source freshness until the daily replay (static snapshot would always be stale) | _olist__sources.yml |
 | 2026-11-26 | Own generic test `unique_combination_of_columns` instead of the dbt_utils package | tests/generic |
+| 2026-12-02 | Staging: one view per source, dedup on primary key (latest load wins), strict casts, D10 oddities as warn-level tests | _olist__models.yml |
+| 2026-12-02 | SQLFluff (dbt Labs rules, jinja templater because of dbt Fusion) enforced by pre-commit | transform/.sqlfluff |
 | 2026-12-02 | Trial expired: rebuilt the platform in a new Snowflake account from the infra scripts (01–06, no changes needed), re-registered the dev key pair, reloaded RAW (8/8 reconciled), source tests green | infra/snowflake |
 
 ## Environment notes

@@ -1,0 +1,57 @@
+# SQL style for the dbt project. Based on the config dbt Labs publishes for its own
+# projects (jaffle-shop) and the "How we style our SQL" guide, with one change:
+#
+#   templater = jinja (dbt Labs uses templater = dbt)
+#   The dbt templater needs dbt-core installed in Python; this project runs dbt
+#   Fusion (a Rust binary), so it is not available. The jinja templater with dbt
+#   builtins stubs ref(), source(), config() and is_incremental(), so linting is
+#   fast and needs no warehouse connection. Trade-off: it does not resolve real
+#   relation names, which style rules don't need.
+
+[sqlfluff]
+dialect = snowflake
+templater = jinja
+runaway_limit = 10
+max_line_length = 80
+indent_unit = space
+# structure.column_order (ST06) wants plain columns before calculated ones. The
+# dbt style guide orders columns by type instead (ids, strings, numerics,
+# booleans, dates, timestamps), and the guide wins: a reader finds a column
+# by its type, not by whether it needed a cast.
+exclude_rules = structure.column_order
+
+[sqlfluff:templater:jinja]
+apply_dbt_builtins = True
+load_macros_from_path = macros
+
+[sqlfluff:indentation]
+tab_space_size = 4
+
+[sqlfluff:layout:type:comma]
+spacing_before = touch
+line_position = trailing
+
+[sqlfluff:rules:capitalisation.keywords]
+capitalisation_policy = lower
+
+[sqlfluff:rules:aliasing.table]
+aliasing = explicit
+
+[sqlfluff:rules:aliasing.column]
+aliasing = explicit
+
+[sqlfluff:rules:aliasing.expression]
+allow_scalar = False
+
+[sqlfluff:rules:capitalisation.identifiers]
+extended_capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.functions]
+capitalisation_policy = lower
+
+[sqlfluff:rules:capitalisation.literals]
+capitalisation_policy = lower
+
+[sqlfluff:rules:ambiguous.column_references]
+# group by 1, 2 (dbt style guide)
+group_by_and_order_by_style = implicit

@@ -1,0 +1,25 @@
+# Runs on every `git commit` (install once: `pre-commit install`).
+# Run on everything manually: `pre-commit run --all-files`.
+# The same hooks run in CI (Phase 10), so a style break cannot reach main.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]  # two trailing spaces = markdown line break
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-merge-conflict
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.6
+    hooks:
+      - id: ruff
+
+  # dbt SQL style (transform/.sqlfluff). Lint only: fixes are reviewed by hand.
+  - repo: https://github.com/sqlfluff/sqlfluff
+    rev: 4.5.0
+    hooks:
+      - id: sqlfluff-lint
+        files: ^transform/(models|tests|macros|snapshots|analyses)/.*\.sql$

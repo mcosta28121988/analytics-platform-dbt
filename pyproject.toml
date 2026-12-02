@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["ruff>=0.6"]
+dev = ["ruff>=0.6", "sqlfluff>=4.5", "pre-commit>=4.0"]
 
 [build-system]
 requires = ["setuptools>=69"]
