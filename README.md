@@ -6,7 +6,7 @@ An end-to-end analytics engineering project on the
 layered dbt models with explicit grain, data-quality tests, CI, a BI layer that
 reconciles with the warehouse and, later, a read-only AI analyst.
 
-> **Status:** Phase 2 done: Olist snapshot loaded into Snowflake RAW and reconciled. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+> **Status:** Phase 3 done: dbt project connected, raw tables declared as tested sources. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Architecture
 
@@ -36,7 +36,8 @@ enterprise_platform/
 ├── data/                     # local only, gitignored
 ├── docs/                     # inventory, ADRs, findings, status
 ├── infra/snowflake/          # database, roles, warehouse SQL (run by an admin)
-├── transform/                # (Phase 3) dbt project
+├── transform/                # dbt project (see transform/README.md)
+├── scripts/                  # dev helpers (load-env.ps1)
 ├── bi/                       # (Phase 11) Power BI .pbip project
 └── .github/workflows/        # (Phase 10) CI + daily pipeline
 ```
@@ -58,6 +59,10 @@ python -m olist_ingest.profiling   # -> docs/data_inventory.md
 # Snowflake (after infra/snowflake 01-06 and the SNOWFLAKE_* values in .env)
 python -m olist_ingest.snowflake_conn   # connection + privilege smoke test
 python -m olist_ingest.load            # PUT + COPY INTO OLIST_RAW.OLIST, reconciled -> docs/phase2_load_reconciliation.md
+
+# dbt (profile setup: transform/README.md)
+. .\scripts\load-env.ps1             # load .env into this terminal
+cd transform; dbt debug; dbt test --select "source:olist"
 ```
 
 ## Conventions

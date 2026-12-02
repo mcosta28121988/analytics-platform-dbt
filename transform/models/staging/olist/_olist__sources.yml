@@ -1,0 +1,168 @@
+version: 2
+
+# Raw Olist tables, loaded by `python -m olist_ingest.load` (ADR 0002).
+#
+# Conventions that shape these tests:
+# - Every source column is VARCHAR, as delivered. Types are cast in staging (Phase 4).
+# - Raw is append-only: once the daily replay runs (Phase 8), one order_id can appear in
+#   several files. So key uniqueness is tested *within a file* (key + _source_file), which
+#   stays true forever. Uniqueness across files is a staging test, after deduplication.
+# - Freshness is deliberately not configured yet. The data is a one-off historical
+#   snapshot, so any freshness threshold on _loaded_at would fail the day after the load
+#   and teach us nothing. It is added on _loaded_at when the daily replay starts (Phase 8).
+
+sources:
+  - name: olist
+    description: >
+      Olist Brazilian e-commerce marketplace, Kaggle snapshot of about 100k orders
+      (2016-2018). Loaded as delivered into OLIST_RAW.OLIST; every row carries load
+      metadata (_source_file, _file_row_number, _load_id, _load_date, _loaded_at).
+    database: OLIST_RAW
+    schema: OLIST
+    loader: python -m olist_ingest.load (PUT + COPY INTO)
+
+    tables:
+      - name: orders
+        description: Order header and lifecycle timestamps. One row per order per file.
+        data_tests:
+          - unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [order_id, _source_file]
+        columns:
+          - name: order_id
+            description: Order identifier (32-char hash).
+            data_tests: [not_null]
+          - name: customer_id
+            description: Per-order customer key. Not a person; see customers.customer_unique_id (D3).
+            data_tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('olist', 'customers')
+                    field: customer_id
+          - name: order_status
+            description: Status as delivered (delivered, shipped, canceled, ...). Accepted values are tested in staging.
+            data_tests: [not_null]
+
+      - name: order_items
+        description: One row per item in an order. Carries price and freight (revenue source, D7).
+        data_tests:
+          - unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [order_id, order_item_id, _source_file]
+        columns:
+          - name: order_id
+            data_tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('olist', 'orders')
+                    field: order_id
+          - name: order_item_id
+            description: Item sequence within the order (1, 2, 3...), not a product id.
+            data_tests: [not_null]
+          - name: product_id
+            data_tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('olist', 'products')
+                    field: product_id
+          - name: seller_id
+            data_tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('olist', 'sellers')
+                    field: seller_id
+
+      - name: customers
+        description: >
+          One row per customer_id, which is created per order. customer_unique_id identifies
+          the real person and is the grain of dim_customers (D3). Zip prefixes keep their
+          leading zeros (D4).
+        data_tests:
+          - unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [customer_id, _source_file]
+        columns:
+          - name: customer_id
+            data_tests: [not_null]
+          - name: customer_unique_id
+            data_tests: [not_null]
+
+      - name: products
+        description: Product attributes and Portuguese category. Column names keep the source typos `*_lenght` (D12).
+        data_tests:
+          - unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [product_id, _source_file]
+        columns:
+          - name: product_id
+            data_tests: [not_null]
+          - name: product_category_name
+            description: Portuguese category; 610 products have none (D5).
+
+      - name: sellers
+        description: Seller location.
+        data_tests:
+          - unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [seller_id, _source_file]
+        columns:
+          - name: seller_id
+            data_tests: [not_null]
+
+      - name: order_payments
+        description: Payment lines. An order can have several (vouchers, instalments). Not the revenue source (D7).
+        data_tests:
+          - unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [order_id, payment_sequential, _source_file]
+        columns:
+          - name: order_id
+            data_tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('olist', 'orders')
+                    field: order_id
+          - name: payment_sequential
+            data_tests: [not_null]
+
+      - name: order_reviews
+        description: >
+          Customer reviews. review_id alone is NOT unique (789 review_ids cover several
+          orders), so the key is review_id + order_id (D1).
+        data_tests:
+          - unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [review_id, order_id, _source_file]
+        columns:
+          - name: review_id
+            data_tests: [not_null]
+          - name: order_id
+            data_tests:
+              - not_null
+              - relationships:
+                  arguments:
+                    to: source('olist', 'orders')
+                    field: order_id
+
+      - name: category_translation
+        description: >
+          Portuguese to English category names, as delivered (71 rows). Two categories used
+          by products have no translation; we add those in a seed, not here (ADR 0002 R9).
+        data_tests:
+          - unique_combination_of_columns:
+              arguments:
+                combination_of_columns: [product_category_name, _source_file]
+        columns:
+          - name: product_category_name
+            data_tests: [not_null]
+
+      - name: load_audit
+        identifier: _LOAD_AUDIT
+        description: >
+          Written by the loader, not by Olist: one row per file per load run, with expected
+          (manifest) vs loaded vs in-raw row counts and a status (ADR 0002 R7).
