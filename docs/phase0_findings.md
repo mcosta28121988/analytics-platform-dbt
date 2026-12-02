@@ -38,7 +38,7 @@ Referential integrity: **0 orphans** across all child-to-parent relationships.
 | D9 | 6,534 delivered orders arrived after the estimate | `is_late = delivered_customer_date::date > estimated_delivery_date`, for delivered orders with a valid delivery date only | `mart_delivery_performance` |
 | D10 | Odd values: 9 payment lines ≤ 0, instalments = 0, product weight 0 g, a shipping_limit_date in 2020 | Range tests with `severity: warn`, documented, not corrected | staging YAML |
 | D11 | Orders span 2016-09 to 2018-10, but only Jan 2017 – Aug 2018 is dense | Default KPI reporting window = 2017-01-01 to 2018-08-31. `dim_date` = 2016-01-01 to 2018-12-31. Daily replay runs over the dense window. | marts, `dim_date`, replay |
-| D12 | Source typos `product_name_lenght`, `product_description_lenght` | Raw unchanged; renamed to `*_length` in staging | `stg_olist_products` |
+| D12 | Source typos `product_name_lenght`, `product_description_lenght` | Raw unchanged; renamed to `*_length` in staging | `stg_olist__products` |
 
 ## Known limitations (state these in the README / interviews)
 

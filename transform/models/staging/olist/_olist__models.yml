@@ -1,0 +1,323 @@
+version: 2
+
+# Staging models: one per raw source, 1:1 with the raw table after deduplication.
+# Conventions (full list in transform/README.md):
+# - Names: stg_<source>__<entity>.
+# - Timestamps end in _at (timestamp_ntz, Brazil local time); dates end in _date.
+# - Ids and zip prefixes stay varchar (D4). Money is number(10,2), in BRL.
+# - Composite natural keys get a single-column key: <part>-<part>.
+# - No rows are dropped except re-deliveries of the same key across raw files.
+# - Odd-but-real values (D10) are tested with severity: warn, never corrected.
+
+models:
+  - name: stg_olist__orders
+    description: >
+      One row per order: status and lifecycle timestamps, typed. Includes orders
+      with no items or payments (D6) and orders with inconsistent dates (D8);
+      those are flagged downstream, not removed.
+      {{ doc('staging_dedup') }}
+    columns:
+      - name: order_id
+        description: Order identifier (32-char hash). Primary key.
+        data_tests: [not_null, unique]
+      - name: customer_id
+        description: >
+          Per-order customer key, not a person (D3). Use customer_unique_id from
+          stg_olist__customers to identify people.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist__customers')
+                field: customer_id
+      - name: order_status
+        description: Lifecycle status as delivered by Olist.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [created, approved, invoiced, processing, shipped, delivered, canceled, unavailable]
+      - name: estimated_delivery_date
+        description: >
+          Delivery date promised to the customer at purchase. Compared with
+          delivered_to_customer_at for lateness (D9).
+        data_tests: [not_null]
+      - name: purchased_at
+        description: When the customer placed the order.
+        data_tests: [not_null]
+      - name: approved_at
+        description: When payment was approved. Null for 160 orders, mostly canceled or not yet approved.
+      - name: delivered_to_carrier_at
+        description: When the seller handed the order to the carrier. Can be earlier than approved_at (D8).
+      - name: delivered_to_customer_at
+        description: When the customer received the order. Null when not delivered; 8 delivered orders also lack it (D8).
+      - &source_file
+        name: _source_file
+        description: "{{ doc('col_source_file') }}"
+      - &load_id
+        name: _load_id
+        description: "{{ doc('col_load_id') }}"
+      - &loaded_at
+        name: _loaded_at
+        description: "{{ doc('col_loaded_at') }}"
+
+  - name: stg_olist__order_items
+    description: >
+      One row per item in an order, with price and freight. The revenue source:
+      gross merchandise value = price + freight_value (D7). 775 orders have no
+      items (D6), so not every order appears here.
+      {{ doc('staging_dedup') }}
+    columns:
+      - name: order_item_id
+        description: Primary key, `<order_id>-<item_number>`.
+        data_tests: [not_null, unique]
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist__orders')
+                field: order_id
+      - name: product_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist__products')
+                field: product_id
+      - name: seller_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist__sellers')
+                field: seller_id
+      - name: item_number
+        description: Position of the item in the order (1, 2, 3...). Source name order_item_id.
+        data_tests: [not_null]
+      - name: price
+        description: Item price in BRL, excluding freight.
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0.01
+      - name: freight_value
+        description: Freight charged for this item in BRL. Zero is valid (free shipping).
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: shipping_limit_at
+        description: >
+          Deadline for the seller to hand the item to the carrier. Four items have a
+          limit in 2020, after the dataset ends (D10): reported, not corrected.
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                max_value: "'2018-12-31'"
+              config:
+                severity: warn
+      - *source_file
+      - *load_id
+      - *loaded_at
+
+  - name: stg_olist__customers
+    description: >
+      One row per customer_id. customer_id is created per order, so one person
+      (customer_unique_id) can have several rows: 99,441 ids for 96,096 people (D3).
+      {{ doc('staging_dedup') }}
+    columns:
+      - name: customer_id
+        description: Per-order customer key. Primary key.
+        data_tests: [not_null, unique]
+      - name: customer_unique_id
+        description: The person. Grain of dim_customers; use it for repeat, LTV and cohort logic (D3).
+        data_tests: [not_null]
+      - name: customer_zip_code_prefix
+        description: First 5 digits of the zip code, as text to keep leading zeros (D4).
+        data_tests: [not_null]
+      - name: customer_city
+        description: City name, lowercase, without accents, as delivered.
+      - name: customer_state
+        description: Two-letter Brazilian state code (SP, RJ...).
+        data_tests: [not_null]
+      - *source_file
+      - *load_id
+      - *loaded_at
+
+  - name: stg_olist__products
+    description: >
+      One row per product. Column typos *_lenght from the source are fixed to
+      *_length (D12). 610 products have no category and no listing attributes;
+      they stay null here and become 'unknown' in dim_products (D5).
+      {{ doc('staging_dedup') }}
+    columns:
+      - name: product_id
+        description: Primary key.
+        data_tests: [not_null, unique]
+      - name: product_category_name
+        description: >
+          Portuguese category name. Two categories have no English translation in
+          the source (D5); they are added by a seed in Phase 6, so this test warns.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_olist__product_category_translations')
+                field: product_category_name
+              config:
+                severity: warn
+      - name: product_name_length
+        description: Characters in the product name.
+      - name: product_description_length
+        description: Characters in the product description.
+      - name: product_photo_count
+        description: Number of photos in the listing.
+      - name: product_weight_g
+        description: Package weight in grams. Some products have 0 g (D10).
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+              config:
+                severity: warn
+      - name: product_length_cm
+        description: Package length in centimetres.
+      - name: product_height_cm
+        description: Package height in centimetres.
+      - name: product_width_cm
+        description: Package width in centimetres.
+      - *source_file
+      - *load_id
+      - *loaded_at
+
+  - name: stg_olist__sellers
+    description: >
+      One row per seller, with location. City names are as delivered and not
+      standardised (one seller has a number as its city).
+      {{ doc('staging_dedup') }}
+    columns:
+      - name: seller_id
+        description: Primary key.
+        data_tests: [not_null, unique]
+      - name: seller_zip_code_prefix
+        description: First 5 digits of the zip code, as text to keep leading zeros (D4).
+        data_tests: [not_null]
+      - name: seller_city
+        description: City name, lowercase, as delivered.
+      - name: seller_state
+        description: Two-letter Brazilian state code.
+        data_tests: [not_null]
+      - *source_file
+      - *load_id
+      - *loaded_at
+
+  - name: stg_olist__order_payments
+    description: >
+      One row per payment line. An order can have several (vouchers, split
+      cards). Payment value is a separate measure from revenue (D7); 382 orders
+      have payments that differ from items + freight.
+      {{ doc('staging_dedup') }}
+    columns:
+      - name: order_payment_id
+        description: Primary key, `<order_id>-<payment_number>`.
+        data_tests: [not_null, unique]
+      - name: order_id
+        description: One order has no payment at all (D6).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist__orders')
+                field: order_id
+      - name: payment_type
+        description: Payment method. not_defined appears on 3 lines and is kept as delivered.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [credit_card, boleto, voucher, debit_card, not_defined]
+      - name: payment_number
+        description: Sequence of the payment line within the order. Source name payment_sequential.
+        data_tests: [not_null]
+      - name: installment_count
+        description: Number of instalments (credit card). Zero on some lines (D10).
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+              config:
+                severity: warn
+      - name: payment_value
+        description: Amount paid on this line, in BRL. Zero on some lines (D10).
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 0.01
+              config:
+                severity: warn
+      - *source_file
+      - *load_id
+      - *loaded_at
+
+  - name: stg_olist__order_reviews
+    description: >
+      One row per review per order. review_id alone is not unique (789 reviews
+      cover several orders, D1); aggregate to order grain before joining to
+      orders (D2). Whitespace-only text becomes null; real text is kept as written.
+      {{ doc('staging_dedup') }}
+    columns:
+      - name: order_review_id
+        description: Primary key, `<review_id>-<order_id>`.
+        data_tests: [not_null, unique]
+      - name: review_id
+        description: Review identifier. Not unique on its own (D1).
+        data_tests: [not_null]
+      - name: order_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_olist__orders')
+                field: order_id
+      - name: review_title
+        description: Review title in Portuguese. Null when the customer left none.
+      - name: review_message
+        description: Review text in Portuguese, line breaks kept. Null when the customer left none.
+      - name: review_score
+        description: Satisfaction score from 1 (worst) to 5 (best).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5]
+                quote: false
+      - name: review_sent_date
+        description: Date the satisfaction survey was sent. Source name review_creation_date.
+        data_tests: [not_null]
+      - name: review_answered_at
+        description: When the customer answered the survey.
+        data_tests: [not_null]
+      - *source_file
+      - *load_id
+      - *loaded_at
+
+  - name: stg_olist__product_category_translations
+    description: >
+      Portuguese product category to English name, 71 rows from Olist. The 2
+      missing translations (D5) are not added here: staging reflects the source.
+      {{ doc('staging_dedup') }}
+    columns:
+      - name: product_category_name
+        description: Portuguese category name. Primary key.
+        data_tests: [not_null, unique]
+      - name: product_category_name_english
+        description: English category name.
+        data_tests: [not_null]
+      - *source_file
+      - *load_id
+      - *loaded_at

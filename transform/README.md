@@ -53,6 +53,46 @@ dbt test --select "source:olist"   # source tests (keys, within-file uniqueness,
 | `models/marts/` | Dimensions, facts and KPI marts as tables (Phases 6-7) |
 | `tests/generic/` | Project generic tests (`unique_combination_of_columns`) |
 
+## Conventions
+
+The project follows dbt Labs' published best practices: *How we structure our dbt
+projects* and *How we style our dbt models / SQL*. SQL style is enforced by SQLFluff
+(`transform/.sqlfluff`) through pre-commit, so it is checked on every commit.
+
+```powershell
+sqlfluff lint models tests           # in transform/, with the repo .venv active
+pre-commit run --all-files           # everything pre-commit checks (repo root)
+```
+
+**Naming**
+
+| Layer | Model name | YAML |
+|---|---|---|
+| staging | `stg_<source>__<entity>` (plural), e.g. `stg_olist__orders` | `_<source>__sources.yml`, `_<source>__models.yml` |
+| intermediate | `int_<entity>_<verb>`, e.g. `int_order_items_aggregated` | `_int__models.yml` |
+| marts | `fct_<process>`, `dim_<entity>`, `mart_<topic>` | `_<area>__models.yml` |
+
+**Columns**
+- Primary key `<object>_id`, string type; the same name everywhere (`customer_id`, never `id`).
+- Booleans start with `is_` / `has_`; timestamps end in `_at`, dates in `_date`, past tense (`purchased_at`).
+- Money in decimal currency (BRL), `number(10,2)`; zip prefixes stay strings (D4).
+- Business terms, not source terms, and no abbreviations. Source typos are fixed in staging (D12).
+- Column order inside a model: ids, strings, numerics, booleans, dates, timestamps, load metadata.
+
+**SQL**
+- Lowercase, 4-space indent, trailing commas, lines ≤ 80 characters, explicit `as`.
+- Import CTEs (`source()` / `ref()`) at the top, then one CTE per logical step, ending in `select * from <final_cte>`.
+- Explicit join types (`inner join`, `left join`), columns prefixed with the CTE name in joins, `union all` unless deduplication is intended.
+- Aggregate child tables to the parent grain before joining (D2).
+
+**Deliberate deviations from the dbt guides**
+
+| Guide says | This project | Why |
+|---|---|---|
+| Timestamps in UTC | Kept in Brazil local time, `timestamp_ntz` | The source has no time zone, and Brazil spans several zones, so a conversion would be a guess. Documented on each column. |
+| SQLFluff `templater = dbt` | `templater = jinja` with dbt builtins | The dbt templater needs dbt-core in Python; this project runs dbt Fusion. Style rules don't need compiled SQL. |
+| SQLFluff rule ST06 (plain columns before calculated ones) | Disabled | It conflicts with the guide's column order by type. |
+
 ## Source test design
 
 - **Uniqueness is tested within a file** (`key + _source_file`). Raw is append-only, so once the
