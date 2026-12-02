@@ -1,0 +1,27 @@
+name: olist
+version: "0.1.0"
+profile: olist
+
+model-paths: ["models"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+seed-paths: ["seeds"]
+snapshot-paths: ["snapshots"]
+analysis-paths: ["analyses"]
+clean-targets: ["target", "dbt_packages"]
+
+# Layer defaults. Each layer's materialization is a deliberate choice:
+# - staging: views. Thin 1:1 cleanup of raw, cheap to rebuild, always current.
+# - intermediate: views until a model is expensive enough to need a table.
+# - marts: tables. Power BI and the future AI analyst query these, so they must be fast.
+models:
+  olist:
+    +persist_docs:
+      relation: true
+      columns: true
+    staging:
+      +materialized: view
+    intermediate:
+      +materialized: view
+    marts:
+      +materialized: table

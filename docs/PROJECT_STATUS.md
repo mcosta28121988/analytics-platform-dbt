@@ -2,18 +2,29 @@
 
 _Updated at the end of every work session._
 
-## Current phase: 2, raw ingestion (branch `feature/phase-2-raw-ingestion`)
+## Current phase: 3, dbt init and sources (branch `feature/phase-3-dbt-sources`)
 
-### Phase 2: loaded and verified, awaiting commit/PR
+### Phase 3: verified, awaiting commit/PR
+- [x] dbt Fusion 2.0.11 Snowflake adapter supports key-pair auth (`authenticator: snowflake_jwt`)
+- [x] `olist` profile in `~/.dbt/profiles.yml`, values only via `env_var()`; dev target = `OLIST_ANALYTICS_DEV.dbt_mcosta` as `OLIST_TRANSFORMER_DEV`
+- [x] `scripts/load-env.ps1` loads `.env` into the PowerShell session (Fusion does not read `.env`)
+- [x] `transform/` project: layer materializations (staging/intermediate views, marts tables), `persist_docs`
+- [x] 8 raw tables + `_LOAD_AUDIT` declared as sources with descriptions
+- [x] 30 source tests pass: not_null keys, within-file uniqueness (`key + _source_file`), 6 relationships
+- [x] `dbt debug`, `dbt parse`, `dbt compile` clean (only warning: unused config paths until Phase 4 models exist)
+- [x] Negative control: `review_id` alone has 789 duplicates, so the reviews key is `review_id + order_id`
+- [ ] Commit, PR into main, merge
+
+### Phase 2: complete (2026-11-26), merged (PR #2)
 - [x] Ingestion method chosen and documented: internal stage + PUT + COPY INTO (ADR 0001), raw conventions in ADR 0002
 - [x] `olist_ingest.load`: header/schema-drift check, PUT, COPY with load metadata, `_LOAD_AUDIT`, markdown report
 - [x] 8 files loaded into `OLIST_RAW.OLIST` (geolocation deferred); **8/8 reconcile** with the manifest, see `docs/phase2_load_reconciliation.md`
 - [x] Rerun is idempotent: an already-loaded file is reported `ALREADY_LOADED`, RAW count unchanged
 - [x] Spot checks match Phase 0 profiling (leading-zero zips 23,995; null categories 610; null delivery dates 2,965; null approvals 160; non-null review messages 40,977; multi-line comments preserved; BOM not leaked)
 - [x] `OLIST_TRANSFORMER_DEV` can read the new raw tables (future grants work)
-- [ ] Commit, PR into main (after the Phase 1 PR is merged), merge
+- [x] Commit, PR into main, merge
 
-### Phase 1: complete (2026-11-26), PR open
+### Phase 1: complete (2026-11-26), merged (PR #1)
 - [x] Infrastructure SQL in `infra/snowflake/` (roles, warehouses, databases, grants, users, resource monitor, verify, teardown)
 - [x] `olist_ingest.snowflake_conn`: key-pair connection + privilege smoke test
 - [x] snowflake-connector-python 5.2.0 added
@@ -21,7 +32,7 @@ _Updated at the end of every work session._
 - [x] Run scripts 01 → 06 in the trial account; run 07_verify
 - [x] Fill SNOWFLAKE_* in `.env`; `python -m olist_ingest.snowflake_conn` succeeds (2026-11-26)
 - [x] Least-privilege check: TRANSFORMER_DEV can build in OLIST_ANALYTICS_DEV, is denied on OLIST_ANALYTICS (prod) and on writes to OLIST_RAW
-- [ ] Commit, PR into main, merge
+- [x] Commit, PR into main, merge
 
 ### Phase 0: complete (2026-11-25)
 - Repo skeleton, MIT license, pushed to https://github.com/mcosta28121988/analytics-platform-dbt
@@ -45,12 +56,18 @@ _Updated at the end of every work session._
 | 2026-11-26 | category_translation loaded as raw (amends ADR 0001); dbt seed holds only our 2 added translations | ADR 0002 R9 |
 | 2026-11-26 | Reconciliation persisted in `OLIST_RAW.OLIST._LOAD_AUDIT` + committed markdown report | ADR 0002 R7 |
 | 2026-11-26 | Loader owns its objects (file format, stage, tables); account objects stay in infra SQL | ADR 0002 R8 |
+| 2026-11-26 | dbt profile outside the repo, env_var() only; `.env` loaded per terminal by scripts/load-env.ps1 | transform/README.md |
+| 2026-11-26 | Source uniqueness tested within a file (key + _source_file); cross-file uniqueness in staging | _olist__sources.yml |
+| 2026-11-26 | No source freshness until the daily replay (static snapshot would always be stale) | _olist__sources.yml |
+| 2026-11-26 | Own generic test `unique_combination_of_columns` instead of the dbt_utils package | tests/generic |
+| 2026-12-02 | Trial expired: rebuilt the platform in a new Snowflake account from the infra scripts (01–06, no changes needed), re-registered the dev key pair, reloaded RAW (8/8 reconciled), source tests green | infra/snowflake |
 
 ## Environment notes
-- `dbt --version` = 2.0.11, which is **dbt Fusion** (Rust engine, dbt Core v2). Check Snowflake adapter auth before Phase 3.
+- `dbt --version` = 2.0.11, which is **dbt Fusion** (Rust engine, dbt Core v2); key-pair auth confirmed working. 2.0.13 is available (`dbt system update`), not applied yet.
 - Kaggle auth: `KAGGLE_API_TOKEN` env var (confirmed in the kaggle 2.2.5 source); legacy `kaggle.json` also works.
 - OpenSSL 3.2.4 ships with Git for Windows: `C:\Program Files\Git\usr\bin\openssl.exe`.
-- Snowflake trial: expires after 30 days or when free credits run out. Rebuild with scripts 01–06.
+- Snowflake account rebuild (done once, 2026-12-02, when the trial expired): run infra 01–06, set `SNOWFLAKE_ACCOUNT` in `.env`, reload with `python -m olist_ingest.load`, then `dbt test --select source:*`. Because the infra is idempotent SQL, the whole rebuild took minutes.
+- Load `.env` with `scripts/load-env.ps1` in PowerShell (the Python code reads `.env` on its own). Sourcing it in Git Bash can mangle the key passphrase, which shows up as "Authentication failed. Unspecified".
 
 ## Open issues
 - kaggle 2.2.5 imports `six` without declaring it; pinned `six` in pyproject.toml (fixed)
