@@ -2,9 +2,13 @@
 
 _Updated at the end of every work session._
 
-## Current phase: 4, staging models (branch `feature/phase-4-staging`)
+## Current phase: 5, intermediate models (branch `feature/phase-5-intermediate`)
 
-### Phase 4: in progress
+### Phase 5: not started
+- [x] dbt profile reads project-namespaced `DBT_OLIST_*` variables; `scripts/set-user-env.ps1` for the dbt VS Code extension
+- [ ] Intermediate models per `docs/model_plan.md`
+
+### Phase 4: complete (2026-12-02), merged (PR #4)
 - [x] 8 staging views, one per raw table: renamed, typed, deduplicated across raw files on the primary key
 - [x] Single-column primary keys for composite grains (`order_item_id`, `order_payment_id`, `order_review_id`)
 - [x] Strict timestamp parsing (`to_timestamp_ntz` with an explicit format): a new format fails the build instead of becoming null
@@ -14,7 +18,7 @@ _Updated at the end of every work session._
 - [x] Reconciled: row counts equal raw for all 8 tables; item price and freight totals equal raw to the cent
 - [x] SQL style: SQLFluff (dbt Labs config) + pre-commit hooks; conventions and deliberate deviations in `transform/README.md`
 - [x] Model plan for Phases 5–7 in `docs/model_plan.md`
-- [ ] Commit, PR into main, merge
+- [x] Commit, PR into main, merge
 
 ### Phase 3: complete (2026-11-26), merged (PR #3)
 - [x] dbt Fusion 2.0.11 Snowflake adapter supports key-pair auth (`authenticator: snowflake_jwt`)
@@ -74,6 +78,7 @@ _Updated at the end of every work session._
 | 2026-11-26 | Own generic test `unique_combination_of_columns` instead of the dbt_utils package | tests/generic |
 | 2026-12-02 | Staging: one view per source, dedup on primary key (latest load wins), strict casts, D10 oddities as warn-level tests | _olist__models.yml |
 | 2026-12-02 | SQLFluff (dbt Labs rules, jinja templater because of dbt Fusion) enforced by pre-commit | transform/.sqlfluff |
+| 2026-12-02 | dbt profile uses `DBT_OLIST_*` names, so a user-wide setting for the VS Code extension can't override other projects' `SNOWFLAKE_*` variables | transform/README.md |
 | 2026-12-02 | Trial expired: rebuilt the platform in a new Snowflake account from the infra scripts (01–06, no changes needed), re-registered the dev key pair, reloaded RAW (8/8 reconciled), source tests green | infra/snowflake |
 
 ## Environment notes

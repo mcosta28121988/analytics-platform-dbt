@@ -6,7 +6,7 @@ An end-to-end analytics engineering project on the
 layered dbt models with explicit grain, data-quality tests, CI, a BI layer that
 reconciles with the warehouse and, later, a read-only AI analyst.
 
-> **Status:** Phase 4 in progress: 8 staging models built, tested and reconciled with raw. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+> **Status:** Phase 4 done: 8 staging models built, tested and reconciled with raw. Phase 5 (intermediate) next. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Architecture
 

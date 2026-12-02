@@ -14,11 +14,11 @@ Runs on **dbt Fusion** (`dbt --version` → 2.0.x). It reads `OLIST_RAW.OLIST` a
      outputs:
        dev:
          type: snowflake
-         account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
-         user: "{{ env_var('SNOWFLAKE_USER') }}"
+         account: "{{ env_var('DBT_OLIST_ACCOUNT') }}"
+         user: "{{ env_var('DBT_OLIST_USER') }}"
          authenticator: snowflake_jwt
-         private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH') }}"
-         private_key_passphrase: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PASSPHRASE') }}"
+         private_key_path: "{{ env_var('DBT_OLIST_PRIVATE_KEY_PATH') }}"
+         private_key_passphrase: "{{ env_var('DBT_OLIST_PRIVATE_KEY_PASSPHRASE') }}"
          role: OLIST_TRANSFORMER_DEV
          warehouse: OLIST_TRANSFORMING_WH
          database: OLIST_ANALYTICS_DEV
@@ -27,12 +27,25 @@ Runs on **dbt Fusion** (`dbt --version` → 2.0.x). It reads `OLIST_RAW.OLIST` a
          query_tag: dbt_olist_dev
    ```
 
-2. dbt does not read `.env` itself. Load it into each new PowerShell terminal:
+   The profile reads project-namespaced `DBT_OLIST_*` names, not the generic `SNOWFLAKE_*`
+   names in `.env`. That way a user-wide setting (step 3) can never replace the Snowflake
+   settings of another project on the same machine.
+
+2. dbt does not read `.env` itself. Load it into each new PowerShell terminal (this also
+   sets the `DBT_OLIST_*` names from the `SNOWFLAKE_*` values):
 
    ```powershell
    cd C:\Users\costa\workspace\enterprise_platform
    . .\scripts\load-env.ps1          # leading dot = keep the variables in this session
    cd transform
+   ```
+
+3. **dbt VS Code extension:** it starts with VS Code, not from a terminal, so it never sees
+   variables loaded by step 2. Store the `DBT_OLIST_*` names in the Windows user environment
+   once, then restart VS Code completely:
+
+   ```powershell
+   .\scripts\set-user-env.ps1            # rerun after changing .env; -Remove to undo
    ```
 
 ## Everyday commands (PowerShell, in `transform/`)
