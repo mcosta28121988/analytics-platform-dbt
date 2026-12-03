@@ -25,3 +25,10 @@ models:
       +materialized: view
     marts:
       +materialized: table
+
+# Project variables: business thresholds live here, in one place, not inside SQL.
+vars:
+  # Payment total vs GMV: differences up to this amount (BRL) are rounding, not a
+  # mismatch. 273 orders differ by exactly R$0.01 and a few boleto orders by
+  # R$0.02-0.03 (Phase 5 investigation).
+  payment_rounding_tolerance: 0.05

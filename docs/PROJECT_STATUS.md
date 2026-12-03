@@ -2,9 +2,19 @@
 
 _Updated at the end of every work session._
 
-## Current phase: 4, staging models (branch `feature/phase-4-staging`)
+## Current phase: 5, intermediate models (branch `feature/phase-5-intermediate`)
 
-### Phase 4: in progress
+### Phase 5: built and validated (2026-12-03), PR open
+- [x] dbt profile reads project-namespaced `DBT_OLIST_*` variables; `scripts/set-user-env.ps1` for the dbt VS Code extension
+- [x] 3 aggregates to order grain (items, payments, reviews), each reconciled to staging by a singular test in `tests/reconciliation/`
+- [x] `int_orders_enriched`: 99,441 rows, no fanout (order count, GMV and payment totals reconcile); D8 flags; durations; `is_late` (6,534 of 96,470 measurable, 6.77%, matches D9); `payment_reconciliation_status`
+- [x] D7 root cause found: 382 was float noise; 25 orders (R$205) are unexplained, the rest is rounding or instalment interest (phase0_findings.md, Phase 5 refinements)
+- [x] `int_customer_orders`: every order mapped to the person; same-second orders are one checkout; 2,740 people with more than one purchase
+- [x] Full `dbt build`: 13 models, 153 tests, 0 failures (5 known D10 warnings); SQLFluff and pre-commit clean
+- [x] Review, commit, PR into main
+- [ ] Merge
+
+### Phase 4: complete (2026-12-02), merged (PR #4)
 - [x] 8 staging views, one per raw table: renamed, typed, deduplicated across raw files on the primary key
 - [x] Single-column primary keys for composite grains (`order_item_id`, `order_payment_id`, `order_review_id`)
 - [x] Strict timestamp parsing (`to_timestamp_ntz` with an explicit format): a new format fails the build instead of becoming null
@@ -14,7 +24,7 @@ _Updated at the end of every work session._
 - [x] Reconciled: row counts equal raw for all 8 tables; item price and freight totals equal raw to the cent
 - [x] SQL style: SQLFluff (dbt Labs config) + pre-commit hooks; conventions and deliberate deviations in `transform/README.md`
 - [x] Model plan for Phases 5–7 in `docs/model_plan.md`
-- [ ] Commit, PR into main, merge
+- [x] Commit, PR into main, merge
 
 ### Phase 3: complete (2026-11-26), merged (PR #3)
 - [x] dbt Fusion 2.0.11 Snowflake adapter supports key-pair auth (`authenticator: snowflake_jwt`)
@@ -74,7 +84,12 @@ _Updated at the end of every work session._
 | 2026-11-26 | Own generic test `unique_combination_of_columns` instead of the dbt_utils package | tests/generic |
 | 2026-12-02 | Staging: one view per source, dedup on primary key (latest load wins), strict casts, D10 oddities as warn-level tests | _olist__models.yml |
 | 2026-12-02 | SQLFluff (dbt Labs rules, jinja templater because of dbt Fusion) enforced by pre-commit | transform/.sqlfluff |
+| 2026-12-02 | dbt profile uses `DBT_OLIST_*` names, so a user-wide setting for the VS Code extension can't override other projects' `SNOWFLAKE_*` variables | transform/README.md |
 | 2026-12-02 | Trial expired: rebuilt the platform in a new Snowflake account from the infra scripts (01–06, no changes needed), re-registered the dev key pair, reloaded RAW (8/8 reconciled), source tests green | infra/snowflake |
+| 2026-12-03 | Intermediate models aggregate every child table to order grain before joining; reconciliation as singular tests | models/intermediate |
+| 2026-12-03 | Payment differences up to R$0.05 count as rounding (`payment_rounding_tolerance` var) | dbt_project.yml |
+| 2026-12-03 | A duration is null when its timestamps are in an impossible order; the order stays, flagged | int_orders_enriched.sql |
+| 2026-12-03 | A repeat is a new checkout: orders with the same purchase timestamp share a `customer_purchase_number` | int_customer_orders.sql |
 
 ## Environment notes
 - `dbt --version` = 2.0.11, which is **dbt Fusion** (Rust engine, dbt Core v2); key-pair auth confirmed working. 2.0.13 is available (`dbt system update`), not applied yet.
@@ -87,4 +102,4 @@ _Updated at the end of every work session._
 - kaggle 2.2.5 imports `six` without declaring it; pinned `six` in pyproject.toml (fixed)
 - Key-pair gotcha (2026-11-26): an encrypted key with a wrong/missing passphrase surfaces as "Authentication failed. Unspecified"; verify locally by loading the key with `cryptography` first
 - COPY load history lasts 64 days; a file restaged after that would load twice. The Phase 8 replay must use unique file names per load date (ADR 0002)
-- Root cause of the 382 payment/item mismatches is still to be investigated (Phase 5)
+- ~~Root cause of the 382 payment/item mismatches~~ resolved in Phase 5 (D7, phase0_findings.md)

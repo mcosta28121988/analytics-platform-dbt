@@ -25,3 +25,10 @@ foreach ($line in Get-Content $envFile) {
     $names += $name
 }
 Write-Host "Loaded $($names.Count) variables from .env into this session: $($names -join ', ')"
+
+# The dbt profile reads project-namespaced names (DBT_OLIST_*), so a user-wide setting
+# for the dbt VS Code extension (scripts/set-user-env.ps1) cannot collide with other
+# projects' SNOWFLAKE_* variables.
+foreach ($suffix in "ACCOUNT", "USER", "PRIVATE_KEY_PATH", "PRIVATE_KEY_PASSPHRASE") {
+    Set-Item -Path "Env:DBT_OLIST_$suffix" -Value (Get-Item -Path "Env:SNOWFLAKE_$suffix").Value
+}

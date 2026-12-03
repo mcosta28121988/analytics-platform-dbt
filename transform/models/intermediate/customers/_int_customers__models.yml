@@ -1,0 +1,82 @@
+version: 2
+
+# Intermediate customer models. The person is customer_unique_id; customer_id
+# is a per-order key (D3), so repeat-purchase logic lives here, not in staging.
+
+models:
+  - name: int_customer_orders
+    description: >
+      One row per order (99,441), mapped to the person (customer_unique_id) with
+      the order's and the purchase's sequence number for that person
+      (2,740 people bought more than once). Every order is numbered,
+      whatever its status, so customer_order_number counts attempts to buy; marts
+      that need only completed orders filter on order_status.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [customer_unique_id, customer_order_number]
+    columns:
+      - name: order_id
+        description: Primary key.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_olist__orders')
+                field: order_id
+      - name: customer_id
+        description: Per-order customer key (D3).
+        data_tests: [not_null, unique]
+      - name: customer_unique_id
+        description: The person. Use it for repeat, LTV and cohort logic (D3).
+        data_tests: [not_null]
+      - name: customer_zip_code_prefix
+        description: Zip prefix on this order, as text (D4). A person can move between orders.
+      - name: customer_city
+        description: City on this order.
+      - name: customer_state
+        description: State on this order.
+      - name: order_status
+        description: Lifecycle status, so marts can keep only completed orders.
+        data_tests: [not_null]
+      - name: customer_order_number
+        description: >
+          1 for the person's first order, 2 for the second, and so on, by
+          purchase time. Ties broken by order_id.
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: customer_purchase_number
+        description: >
+          1 for the person's first purchase, 2 for the second, and so on. Orders
+          with the same purchase timestamp are one checkout that Olist split into
+          several orders (831 orders), so they share a number.
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: days_since_previous_order
+        description: >
+          Days since the person's previous order. 0 when the order is part of
+          the same checkout. Null on a first order. Non-additive.
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: is_repeat_order
+        description: >
+          True when the person had bought before, in an earlier checkout
+          (customer_purchase_number > 1). Orders split from the same checkout
+          are not repeats.
+        data_tests: [not_null]
+      - name: purchase_date
+        description: Date of purchase (D11).
+        data_tests: [not_null]
+      - name: purchased_at
+        description: When the order was placed.
+      - name: previous_purchased_at
+        description: When the person's previous order was placed. Null on a first order.
