@@ -16,16 +16,17 @@ Purpose: remove fanout risk (D2). Every child table is aggregated to order grain
 
 | Model | Grain | Logic |
 |---|---|---|
-| `int_order_items_aggregated_to_orders` | order | item count, distinct products and sellers, `items_value`, `freight_value`, gross merchandise value (GMV, D7) |
-| `int_order_payments_aggregated_to_orders` | order | payment total, payment line count, main payment type (largest value), max instalments, `has_voucher` |
+| `int_order_items_aggregated_to_orders` | order | item count, distinct products and sellers, `items_subtotal`, `freight_total`, gross merchandise value (GMV, D7) |
+| `int_order_payments_aggregated_to_orders` | order | payment total, payment line count, main payment type (largest value), max instalments, `has_voucher_payment` |
 | `int_order_reviews_aggregated_to_orders` | order | review count, review score (latest answered review wins, D1), `has_review_comment` |
-| `int_orders_enriched` | order | orders left-joined to the three aggregates; `has_items` / `has_payment` (D6); date-validity flags (D8); delivery durations in days; `is_late` (D9); payment minus GMV (D7) |
-| `int_customer_orders` | order | order mapped to the person (`customer_unique_id`), `customer_order_number`, `is_repeat_order` (D3) |
+| `int_orders_enriched` | order | orders left-joined to the three aggregates; `has_items` / `has_payment` (D6); date-validity flags (D8); delivery durations in days; `is_late` (D9); payment minus GMV and `payment_reconciliation_status` (D7) |
+| `int_customer_orders` | order | order mapped to the person (`customer_unique_id`), `customer_order_number`, `customer_purchase_number` (same-second orders are one checkout), `is_repeat_order` (D3) |
 
 Checks:
 - `int_orders_enriched` has exactly one row per order in `stg_olist__orders` (no fanout).
 - GMV and payment totals reconcile to the staging sums.
-- Root cause of the 382 payment/GMV differences is investigated and documented (open since Phase 0).
+- Payment/GMV differences explained and documented (done: see Phase 5 refinements in phase0_findings.md).
+- Every order and every person kept in `int_customer_orders`; one first order per person.
 
 ## Phase 6: core star schema (tables)
 

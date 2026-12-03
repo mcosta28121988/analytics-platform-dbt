@@ -1,0 +1,263 @@
+version: 2
+
+# Intermediate order models. Each child table (items, payments, reviews) is
+# aggregated to one row per order before anything joins it to orders, so no
+# join can multiply order rows (D2). Totals are reconciled to staging by the
+# singular tests in tests/reconciliation/.
+
+models:
+  - name: int_order_items_aggregated_to_orders
+    description: >
+      One row per order that has items (98,666 of 99,441; 775 orders have none,
+      D6). Item counts and money summed to order grain.
+    columns:
+      - name: order_id
+        description: Primary key.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_olist__orders')
+                field: order_id
+      - name: item_count
+        description: Number of items (lines) in the order.
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: product_count
+        description: Distinct products in the order.
+      - name: seller_count
+        description: Distinct sellers in the order. Above 1 means the order ships from several sellers.
+      - name: items_subtotal
+        description: Sum of item prices in BRL, excluding freight. Additive.
+        data_tests: [not_null]
+      - name: freight_total
+        description: Sum of freight in BRL. Additive.
+        data_tests: [not_null]
+      - name: gross_merchandise_value
+        description: >
+          GMV = items_subtotal + freight_total, in BRL. The revenue definition
+          (D7). Additive.
+        data_tests: [not_null]
+      - name: last_shipping_limit_at
+        description: Latest seller hand-off deadline across the order's items.
+
+  - name: int_order_payments_aggregated_to_orders
+    description: >
+      One row per order that has payments (99,440 of 99,441; one order has no
+      payment, D6). Payment lines summed to order grain.
+    columns:
+      - name: order_id
+        description: Primary key.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_olist__orders')
+                field: order_id
+      - name: main_payment_type
+        description: >
+          Payment method that paid the largest share of the order. Ties broken
+          alphabetically (none exist today).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [credit_card, boleto, voucher, debit_card, not_defined]
+      - name: payment_line_count
+        description: Number of payment lines.
+      - name: payment_type_count
+        description: Distinct payment methods used. Mostly 1; 2 for credit card + voucher.
+      - name: payment_total
+        description: >
+          Total paid in BRL. Not revenue: it can differ from GMV, mostly by
+          rounding or instalment interest (D7). Additive.
+        data_tests: [not_null]
+      - name: max_installment_count
+        description: Highest instalment count across the order's payment lines.
+      - name: has_voucher_payment
+        description: True when any part of the order was paid with a voucher.
+        data_tests: [not_null]
+
+  - name: int_order_reviews_aggregated_to_orders
+    description: >
+      One row per order that has reviews (98,673 orders). When an order has
+      several reviews (547), the latest answered review gives the score.
+    columns:
+      - name: order_id
+        description: Primary key.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_olist__orders')
+                field: order_id
+      - name: review_score
+        description: >
+          Score of the latest answered review, 1 to 5. Non-additive: average it,
+          never sum it.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3, 4, 5]
+                quote: false
+      - name: review_count
+        description: Number of reviews for the order.
+      - name: has_mixed_review_scores
+        description: >
+          True when the order's reviews disagree on the score (202 orders). Lets
+          analyses exclude or inspect them.
+        data_tests: [not_null]
+      - name: has_review_comment
+        description: True when any review has a title or message with real text.
+        data_tests: [not_null]
+      - name: first_review_sent_date
+        description: Date the first satisfaction survey was sent.
+      - name: last_review_answered_at
+        description: When the latest review was answered.
+
+  - name: int_orders_enriched
+    description: >
+      One row per order (99,441): orders left-joined to the item, payment and
+      review aggregates, with data-quality flags (D6, D8), delivery durations,
+      lateness (D9) and a payment-vs-GMV reconciliation status (D7). No order is
+      removed. Durations are null when their two timestamps are in an impossible
+      order, so a flagged order drops out only of the KPI it breaks.
+    columns:
+      - name: order_id
+        description: Primary key.
+        data_tests: [not_null, unique]
+      - name: customer_id
+        description: Per-order customer key (D3).
+        data_tests: [not_null]
+      - name: order_status
+        description: Lifecycle status as delivered by Olist.
+        data_tests: [not_null]
+      - name: main_payment_type
+        description: Method that paid the most. Null only for the order with no payment.
+      - name: payment_reconciliation_status
+        description: >
+          Payment total vs GMV (D7). matched = equal. rounding = within the
+          payment_rounding_tolerance var (R$0.05). instalment_interest = paid
+          more, with more than one instalment (card interest).
+          overpaid_unexplained / underpaid_unexplained = no cause in the data.
+          no_items / no_payment = nothing to compare (D6).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [matched, rounding, instalment_interest, overpaid_unexplained, underpaid_unexplained, no_items, no_payment]
+      - name: item_count
+        description: Items in the order. Null when the order has no items.
+      - name: product_count
+        description: Distinct products in the order.
+      - name: seller_count
+        description: Distinct sellers in the order.
+      - name: items_subtotal
+        description: Item prices in BRL, excluding freight. Additive.
+      - name: freight_total
+        description: Freight in BRL. Additive.
+      - name: gross_merchandise_value
+        description: GMV = items_subtotal + freight_total, in BRL (D7). Null when the order has no items. Additive.
+      - name: payment_line_count
+        description: Payment lines.
+      - name: payment_total
+        description: Total paid in BRL. Not revenue (D7). Additive.
+      - name: payment_gmv_difference
+        description: payment_total minus gross_merchandise_value. Positive = the customer paid more than GMV.
+      - name: max_installment_count
+        description: Highest instalment count across the order's payments.
+      - name: approval_days
+        description: Purchase to payment approval, in days. Non-additive.
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: purchase_to_carrier_days
+        description: Purchase to carrier hand-off, in days. Null when the carrier date is before purchase (166 orders).
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: carrier_to_customer_days
+        description: Transit time, carrier to customer, in days. Null unless delivery is measurable and the carrier date comes first.
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: delivery_days
+        description: Purchase to delivery, in days. Null unless delivery is measurable. Non-additive.
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 0
+      - name: days_vs_estimate
+        description: Delivery date minus estimated date, in days. Negative = early, positive = late.
+      - name: review_score
+        description: Latest review score, 1 to 5. Null when the order has no review. Non-additive.
+      - name: review_count
+        description: Reviews for the order.
+      - name: has_items
+        description: The order has at least one item (D6; 775 orders have none).
+        data_tests: [not_null]
+      - name: has_payment
+        description: The order has at least one payment line (D6; one order has none).
+        data_tests: [not_null]
+      - name: has_review
+        description: The order has at least one review.
+        data_tests: [not_null]
+      - name: has_voucher_payment
+        description: Part of the order was paid with a voucher. Null when there is no payment.
+      - name: has_review_comment
+        description: A review has real text. Null when there is no review.
+      - name: has_mixed_review_scores
+        description: The order's reviews disagree on the score. Null when there is no review.
+      - name: is_delivery_measurable
+        description: >
+          Delivered, with a delivery date on or after purchase. The denominator
+          for delivery KPIs (D9).
+        data_tests: [not_null]
+      - name: is_late
+        description: >
+          Delivered after the estimated date (date comparison, D9). Null when
+          delivery is not measurable, so count it only over measurable orders.
+      - name: has_missing_delivery_date
+        description: D8. Status delivered but no delivery date (8 orders).
+        data_tests: [not_null]
+      - name: has_delivery_date_on_undelivered_order
+        description: D8. A delivery date on an order that is not delivered (6 canceled orders).
+        data_tests: [not_null]
+      - name: is_carrier_before_purchase
+        description: D8. Handed to the carrier before the purchase timestamp.
+        data_tests: [not_null]
+      - name: is_carrier_before_approval
+        description: D8. Handed to the carrier before payment approval.
+        data_tests: [not_null]
+      - name: is_delivered_before_approval
+        description: D8. Delivered before payment approval.
+        data_tests: [not_null]
+      - name: is_delivered_before_carrier
+        description: D8. Delivery date before the carrier hand-off.
+        data_tests: [not_null]
+      - name: has_date_issue
+        description: Any of the D8 date-quality flags is true.
+        data_tests: [not_null]
+      - name: purchase_date
+        description: Date of purchase. Default date for KPIs (D11); joins to dim_date.
+        data_tests: [not_null]
+      - name: estimated_delivery_date
+        description: Delivery date promised at purchase.
+      - name: purchased_at
+        description: When the order was placed.
+      - name: approved_at
+        description: When payment was approved.
+      - name: delivered_to_carrier_at
+        description: Hand-off to the carrier.
+      - name: delivered_to_customer_at
+        description: Delivery to the customer.

@@ -27,18 +27,42 @@ Referential integrity: **0 orphans** across all child-to-parent relationships.
 
 | # | Finding | Decision | Implemented in |
 |---|---|---|---|
-| D1 | 789 review_ids map to more than one order (1,603 rows) | Review key = `review_id + order_id`. Aggregate to order grain before joining to orders. | staging tests, `int_order_reviews_aggregated` |
+| D1 | 789 review_ids map to more than one order (1,603 rows) | Review key = `review_id + order_id`. Aggregate to order grain before joining to orders. | staging tests, `int_order_reviews_aggregated_to_orders` |
 | D2 | Fanout risk: 9,803 orders have more than 1 item (max 21), 2,961 more than 1 payment (max 29), 547 more than 1 review | Aggregate every child table to order grain in intermediate before joining. Add tests that row counts are unchanged at order grain. | intermediate + tests |
-| D3 | 99,441 `customer_id` vs 96,096 `customer_unique_id` | `customer_id` is a per-order key. `dim_customers` grain = `customer_unique_id`. All repeat/LTV/cohort logic uses it. | `dim_customers`, `int_customer_orders` |
+| D3 | 99,441 `customer_id` vs 96,096 `customer_unique_id` | `customer_id` is a per-order key. `dim_customers` grain = `customer_unique_id`. All repeat/LTV/cohort logic uses it. A repeat is a new checkout: orders with the same purchase timestamp are one checkout (see Phase 5 refinements). | `dim_customers`, `int_customer_orders` |
 | D4 | 23,995 customer zip prefixes have a leading zero | Zip prefixes are `varchar` in every layer, never numeric | staging |
 | D5 | 610 products with null category; 2 categories without translation (`pc_gamer`, `portateis_cozinha_e_preparadores_de_alimentos`) | Null → `unknown`. Add the 2 missing English names as our own additions (flagged) in a dbt seed. | seed + `dim_products` |
 | D6 | 775 orders with no items; 1 with no payment | Keep in `fct_orders` with `has_items` / `has_payment` flags. Excluded from revenue KPIs. | `fct_orders` |
-| D7 | 382 / 98,665 orders: payments ≠ items + freight (max R$182.81) | Revenue = `price + freight_value` from items (`gross_merchandise_value`). Payment value is a separate measure. Reconciliation test with a tolerance; root cause investigated in Phase 5. | `fct_orders`, custom test |
-| D8 | 8 delivered orders without delivery date; 6 non-delivered with one; 1,359 handed to carrier before approval | Keep all rows. Add validity flags; exclude flagged rows only from the duration KPIs they break. | `int_orders_enriched` |
+| D7 | Payments ≠ items + freight on 576 of 98,665 orders: 273 by exactly R$0.01, 303 by more (max R$182.81). Phase 0 reported 382 because it compared floats; corrected in Phase 5. | Revenue = `price + freight_value` from items (`gross_merchandise_value`). Payment value is a separate measure. Each order gets a `payment_reconciliation_status`; differences up to the `payment_rounding_tolerance` var (R$0.05) count as rounding. | `int_orders_enriched` |
+| D8 | 8 delivered orders without delivery date; 6 non-delivered with one; 1,359 handed to carrier before approval. Phase 5 found more: 166 handed to the carrier before purchase, 61 delivered before approval, 23 delivered before the carrier hand-off (1,396 orders with any issue). | Keep all rows. Add validity flags; a duration is null when its two timestamps are in an impossible order, so a flagged order drops out only of the KPI it breaks. | `int_orders_enriched` |
 | D9 | 6,534 delivered orders arrived after the estimate | `is_late = delivered_customer_date::date > estimated_delivery_date`, for delivered orders with a valid delivery date only | `mart_delivery_performance` |
 | D10 | Odd values: 9 payment lines ≤ 0, instalments = 0, product weight 0 g, a shipping_limit_date in 2020 | Range tests with `severity: warn`, documented, not corrected | staging YAML |
 | D11 | Orders span 2016-09 to 2018-10, but only Jan 2017 – Aug 2018 is dense | Default KPI reporting window = 2017-01-01 to 2018-08-31. `dim_date` = 2016-01-01 to 2018-12-31. Daily replay runs over the dense window. | marts, `dim_date`, replay |
 | D12 | Source typos `product_name_lenght`, `product_description_lenght` | Raw unchanged; renamed to `*_length` in staging | `stg_olist__products` |
+
+## Phase 5 refinements (2026-12-03)
+
+Building the intermediate models answered two questions left open in Phase 0.
+
+**D7, payment vs GMV.** Compared in exact decimals, the differences are:
+
+| Status | Orders | Total difference (BRL) | Explanation |
+|---|---|---|---|
+| matched | 98,089 | 0 | payment equals GMV |
+| rounding | 316 | −0.63 | within R$0.05 |
+| instalment_interest | 235 | +3,063.40 | paid more, over several credit-card instalments (median +10.4%) |
+| underpaid_unexplained | 19 | −198.63 | no cause in the data |
+| overpaid_unexplained | 6 | +6.25 | no cause in the data |
+| no_items / no_payment | 775 / 1 | n/a | nothing to compare (D6) |
+
+Only 25 orders (R$205 of R$15.8M) are unexplained, which supports GMV from items
+as the revenue definition.
+
+**D3, repeat purchases.** 831 orders were placed in the same second as the same
+person's previous order, with the same payment method. They are one checkout that
+Olist recorded as several orders, so they share a `customer_purchase_number` and are
+not repeats. That leaves 2,740 of 96,096 people (2.9%) with more than one purchase;
+counting every order would give 2,997.
 
 ## Known limitations (state these in the README / interviews)
 
