@@ -6,7 +6,7 @@ An end-to-end analytics engineering project on the
 layered dbt models with explicit grain, data-quality tests, CI, a BI layer that
 reconciles with the warehouse and, later, a read-only AI analyst.
 
-> **Status:** Phase 8: the warehouse is fed by a simulated daily replay; staging, star schema and 7 business marts are built, tested and reconciled. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
+> **Status:** Phase 9: the warehouse is fed by a simulated daily replay; staging, star schema and 7 business marts are built, with 334 tests, enforced contracts on the marts and measured build performance. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 ## Architecture
 
@@ -36,6 +36,16 @@ business day per run: the state of the business as of 2018-06-30 is loaded once,
 every day from 2018-07-01 to 2018-08-31 arrives as its own batch, with new orders,
 status changes on older ones, and late-arriving reviews. Replaying to the end reproduces
 the snapshot exactly, which is validated in code.
+
+### Data quality and documentation
+
+Every model has a primary-key test and documented columns, enforced in pre-commit.
+Reconciliation tests compare each layer with the one below it, so a lost or duplicated
+row stops the build before it reaches a mart; a deliberately injected fanout is caught
+this way in [docs/data_quality.md](docs/data_quality.md). Build cost and the
+materialization choices are measured in [docs/performance.md](docs/performance.md).
+
+![Lineage of fct_orders in the dbt docs site](docs/images/dbt_lineage_fct_orders.png)
 
 ## Repository layout
 

@@ -10,12 +10,25 @@ models:
       measurable_order_count (D9); on-time rate = 1 - late rate. Average
       delivery days = delivery_days_total / measurable_order_count; average
       approval days = approval_days_total / approved_order_count.
+    config:
+      contract:
+        enforced: true
     data_tests:
       - unique_combination_of_columns:
           arguments:
             combination_of_columns: [purchase_date, customer_state]
+      - expression_is_true:
+          arguments:
+            expression: "late_order_count <= measurable_order_count"
+      - expression_is_true:
+          arguments:
+            expression: "measurable_order_count <= order_count"
+      - expression_is_true:
+          arguments:
+            expression: "approved_order_count <= order_count"
     columns:
       - name: purchase_date
+        data_type: date
         description: Purchase day; joins to dim_date.
         data_tests:
           - not_null
@@ -24,19 +37,27 @@ models:
                 to: ref('dim_date')
                 field: calendar_date
       - name: customer_state
+        data_type: varchar
         description: Customer state on the order.
         data_tests: [not_null]
       - name: order_count
+        data_type: number(38,0)
         description: Sales orders. Additive.
       - name: measurable_order_count
+        data_type: number(38,0)
         description: Delivered orders with a delivery date on or after purchase (D9). Denominator of late rate, delivery days and days vs estimate. Additive.
       - name: late_order_count
+        data_type: number(38,0)
         description: Measurable orders delivered after the estimated date. Additive.
       - name: approved_order_count
+        data_type: number(38,0)
         description: Orders with an approval time. Denominator of average approval days. Additive.
       - name: delivery_days_total
+        data_type: number(38,2)
         description: Sum of purchase-to-delivery days over measurable orders. Divide by measurable_order_count.
       - name: days_vs_estimate_total
+        data_type: number(38,0)
         description: Sum of delivery date minus estimated date, in days (negative = early). Divide by measurable_order_count.
       - name: approval_days_total
+        data_type: number(38,2)
         description: Sum of purchase-to-approval days. Divide by approved_order_count.

@@ -11,8 +11,24 @@ models:
       Repeat-purchase rate = count_if(is_repeat_buyer) / count(*). The cohort
       is the month of the first sales order, so it can differ from
       dim_customers.cohort_month, which counts orders of any status.
+    config:
+      contract:
+        enforced: true
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "first_purchase_date <= last_purchase_date"
+      # purchases are a subset of orders
+      - expression_is_true:
+          arguments:
+            expression: "purchase_count <= order_count"
+      # every purchase has an item
+      - expression_is_true:
+          arguments:
+            expression: "purchase_count <= item_count"
     columns:
       - name: customer_unique_id
+        data_type: varchar
         description: Primary key. The person (D3).
         data_tests:
           - not_null
@@ -22,9 +38,11 @@ models:
                 to: ref('dim_customers')
                 field: customer_unique_id
       - name: first_purchase_state
+        data_type: varchar
         description: Customer state on the first sales order (where the customer was acquired).
         data_tests: [not_null]
       - name: order_count
+        data_type: number(38,0)
         description: Sales orders. Additive across customers.
         data_tests:
           - not_null
@@ -32,6 +50,7 @@ models:
               arguments:
                 min_value: 1
       - name: purchase_count
+        data_type: number(38,0)
         description: >
           Sales checkouts: orders placed in the same second count once (D3).
           Can be lower than order_count.
@@ -41,14 +60,18 @@ models:
               arguments:
                 min_value: 1
       - name: item_count
+        data_type: number(38,0)
         description: Items bought, sales orders only. Additive.
       - name: gross_merchandise_value
+        data_type: number(38,2)
         description: Lifetime GMV in BRL, sales orders only (D7). Additive.
         data_tests: [not_null]
       - name: is_repeat_buyer
+        data_type: boolean
         description: Two or more sales checkouts.
         data_tests: [not_null]
       - name: first_purchase_date
+        data_type: date
         description: Date of the first sales order; joins to dim_date.
         data_tests:
           - not_null
@@ -57,9 +80,11 @@ models:
                 to: ref('dim_date')
                 field: calendar_date
       - name: last_purchase_date
+        data_type: date
         description: Date of the latest sales order.
         data_tests: [not_null]
       - name: cohort_month
+        data_type: date
         description: First day of the month of the first sales order.
         data_tests: [not_null]
 
@@ -70,13 +95,20 @@ models:
       status. Average score = sum(review_score * reviewed_order_count) /
       sum(reviewed_order_count); share with a comment = commented_order_count /
       reviewed_order_count.
+    config:
+      contract:
+        enforced: true
     data_tests:
       - unique_combination_of_columns:
           arguments:
             combination_of_columns:
               [purchase_date, customer_state, review_score, delivery_status]
+      - expression_is_true:
+          arguments:
+            expression: "commented_order_count <= reviewed_order_count"
     columns:
       - name: purchase_date
+        data_type: date
         description: Purchase day; joins to dim_date.
         data_tests:
           - not_null
@@ -85,9 +117,11 @@ models:
                 to: ref('dim_date')
                 field: calendar_date
       - name: customer_state
+        data_type: varchar
         description: Customer state on the order.
         data_tests: [not_null]
       - name: review_score
+        data_type: number(38,0)
         description: The order's review score, 1 to 5 (latest review when there are several).
         data_tests:
           - not_null
@@ -95,6 +129,7 @@ models:
               arguments:
                 values: [1, 2, 3, 4, 5]
       - name: delivery_status
+        data_type: varchar
         description: on_time, late, or not_measurable (not delivered or no valid delivery date, D9).
         data_tests:
           - not_null
@@ -102,6 +137,8 @@ models:
               arguments:
                 values: ['on_time', 'late', 'not_measurable']
       - name: reviewed_order_count
+        data_type: number(38,0)
         description: Reviewed orders. Additive.
       - name: commented_order_count
+        data_type: number(38,0)
         description: Reviewed orders with a written title or comment. Additive.
