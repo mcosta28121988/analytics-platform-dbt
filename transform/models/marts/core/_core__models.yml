@@ -1,0 +1,396 @@
+version: 2
+
+# Core star schema: conformed dimensions and facts, materialized as tables.
+# Keys are Olist's natural ids: they are unique, stable strings and there is no
+# history tracking yet, so surrogate keys would add a join without adding
+# meaning (model_plan.md).
+
+models:
+  - name: dim_date
+    description: >
+      One row per calendar day, 2016-01-01 to 2018-12-31 (D11; range set by the
+      dim_date_start and dim_date_end vars). Join facts on purchase_date to
+      compare periods. is_in_reporting_window marks the default KPI window.
+    columns:
+      - name: year_month
+        description: Year and month as text, e.g. 2017-11. Sorts correctly.
+      - name: month_name
+        description: Short month name, e.g. Nov.
+      - name: day_name
+        description: Short day name, e.g. Mon.
+      - name: year_number
+        description: Calendar year.
+      - name: quarter_number
+        description: Quarter, 1 to 4.
+      - name: month_number
+        description: Month, 1 to 12.
+      - name: iso_week_number
+        description: ISO week of the year, 1 to 53 (weeks start on Monday).
+      - name: day_of_month
+        description: Day of the month, 1 to 31.
+      - name: iso_day_of_week
+        description: Day of the week, 1 = Monday to 7 = Sunday.
+        data_tests:
+          - accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 7
+      - name: is_weekend
+        description: Saturday or Sunday.
+        data_tests: [not_null]
+      - name: is_in_reporting_window
+        description: >
+          Inside the default KPI window, 2017-01-01 to 2018-08-31 (D11): the
+          months with dense data. Set by the reporting_window vars.
+        data_tests: [not_null]
+      - name: calendar_date
+        description: The day. Primary key.
+        data_tests: [not_null, unique]
+      - name: week_start_date
+        description: Monday of the day's week.
+      - name: month_start_date
+        description: First day of the month. Use it to roll up to months.
+      - name: quarter_start_date
+        description: First day of the quarter.
+      - name: year_start_date
+        description: First day of the year.
+
+  - name: dim_products
+    description: >
+      One row per product (32,951). Adds an English category name for
+      reporting (D5): Olist's translation first, then our seed for the 2
+      categories Olist does not translate, and 'unknown' for the 610 products
+      without a category. category_name_source shows which rule applied.
+    columns:
+      - name: product_id
+        description: Primary key. Olist's product id.
+        data_tests: [not_null, unique]
+      - name: product_category_name
+        description: >
+          Portuguese category name as delivered. Null for the 610 products
+          without a category (D5).
+      - name: product_category_name_english
+        description: >
+          English category name for reports. Never null: 'unknown' when the
+          product has no category.
+        data_tests: [not_null]
+      - name: category_name_source
+        description: >
+          Where the English name comes from: 'olist' (Olist's translation file),
+          'added' (our seed, D5) or 'no_category' (the product has no category).
+          Null would mean a new category without any translation, so the test
+          fails the build instead of hiding it under 'unknown'.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['olist', 'added', 'no_category']
+      - name: product_name_length
+        description: Characters in the product name. Null when there is no category (D5).
+      - name: product_description_length
+        description: Characters in the product description. Null when there is no category (D5).
+      - name: product_photo_count
+        description: Number of photos in the listing. Null when there is no category (D5).
+      - name: product_weight_g
+        description: >
+          Package weight in grams. A few products have 0 g (D10). 2 products
+          have no package size at all in the source (weight and dimensions
+          null); they stay null rather than being guessed.
+      - name: product_length_cm
+        description: Package length in centimetres.
+      - name: product_height_cm
+        description: Package height in centimetres.
+      - name: product_width_cm
+        description: Package width in centimetres.
+
+  - name: dim_sellers
+    description: >
+      One row per seller (3,095), with location and activity dates. Every
+      seller has at least one order item. 42 sellers only ever had canceled or
+      unavailable orders; they stay in the dimension because their items are
+      in the facts.
+    columns:
+      - name: seller_id
+        description: Primary key. Olist's seller id (an anonymised hash).
+        data_tests: [not_null, unique]
+      - name: seller_zip_code_prefix
+        description: First 5 digits of the zip code, as text to keep leading zeros (D4).
+        data_tests: [not_null]
+      - name: seller_city
+        description: >
+          City name, lowercase, as delivered. Not standardised: one seller has a
+          number as its city.
+      - name: seller_state
+        description: Two-letter Brazilian state code.
+        data_tests: [not_null]
+      - name: first_order_date
+        description: >
+          Purchase date of the seller's first order, any status. Status can
+          change after purchase (an order can be canceled later); the purchase
+          date can't, so this date is stable.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: last_order_date
+        description: Purchase date of the seller's most recent order, any status.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+
+  - name: dim_customers
+    description: >
+      One row per person (customer_unique_id, D3; 96,096 people). Location is
+      taken from the person's latest order, because people move. Purchase
+      history counts every order whatever its status, the same rule as
+      int_customer_orders.
+    columns:
+      - name: customer_unique_id
+        description: Primary key. The person (D3).
+        data_tests: [not_null, unique]
+      - name: customer_zip_code_prefix
+        description: Zip prefix on the latest order, as text (D4).
+        data_tests: [not_null]
+      - name: customer_city
+        description: City on the latest order, lowercase, as delivered.
+      - name: customer_state
+        description: State on the latest order, two-letter code.
+        data_tests: [not_null]
+      - name: lifetime_order_count
+        description: Orders placed, any status. Split checkouts count once per order.
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: lifetime_purchase_count
+        description: >
+          Checkouts, any status. Orders placed in the same second are one
+          checkout (int_customer_orders), so this can be lower than
+          lifetime_order_count.
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: distinct_zip_code_prefix_count
+        description: Zip prefixes used across the person's orders. Above 1 means they moved or shipped elsewhere.
+      - name: is_repeat_customer
+        description: More than one checkout (lifetime_purchase_count > 1).
+        data_tests: [not_null]
+      - name: first_order_date
+        description: Purchase date of the first order.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: last_order_date
+        description: Purchase date of the latest order.
+        data_tests: [not_null]
+      - name: cohort_month
+        description: First day of the month of the first order. Groups people into acquisition cohorts.
+        data_tests: [not_null]
+
+  - name: fct_orders
+    description: >
+      One row per order (99,441), whatever its status. Orders without items or
+      payment (D6) and orders with impossible dates (D8) are kept and flagged;
+      marts decide what to exclude, so totals here always reconcile to the
+      source. Money columns are additive; durations and review score are not
+      (average only).
+    columns:
+      - name: order_id
+        description: Primary key. Olist's order id.
+        data_tests: [not_null, unique]
+      - name: customer_unique_id
+        description: The person; joins to dim_customers (D3).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_unique_id
+      - name: customer_id
+        description: Per-order customer key from the source (D3). Kept only for tracing; don't use it to count customers.
+        data_tests: [not_null, unique]
+      - name: order_status
+        description: Order status as delivered by Olist.
+        data_tests: [not_null]
+      - name: main_payment_type
+        description: Payment type with the largest share of the order's payments. Null when there is no payment (D6).
+      - name: payment_reconciliation_status
+        description: How payment_total compares with GMV (D7).
+        data_tests: [not_null]
+      - name: item_count
+        description: Items in the order. Null when the order has no items (D6).
+      - name: product_count
+        description: Distinct products in the order.
+      - name: seller_count
+        description: Distinct sellers in the order.
+      - name: items_subtotal
+        description: Item prices in BRL, excluding freight. Additive.
+      - name: freight_total
+        description: Freight in BRL. Additive.
+      - name: gross_merchandise_value
+        description: GMV = items_subtotal + freight_total, in BRL (D7). The revenue measure. Null when the order has no items. Additive.
+      - name: payment_line_count
+        description: Payment lines.
+      - name: payment_total
+        description: Total paid in BRL. Not revenue (D7). Additive.
+      - name: payment_gmv_difference
+        description: payment_total minus GMV, in BRL. Positive = paid more than GMV.
+      - name: max_installment_count
+        description: Highest instalment count across the order's payments.
+      - name: approval_days
+        description: Purchase to approval, in days. Non-additive.
+      - name: purchase_to_carrier_days
+        description: Purchase to hand-over to the carrier, in days. Null when the dates are impossible (D8). Non-additive.
+      - name: carrier_to_customer_days
+        description: Carrier to customer, in days. Null unless delivery is measurable and the dates are in order. Non-additive.
+      - name: delivery_days
+        description: Purchase to delivery, in days. Null unless delivery is measurable (D9). Non-additive.
+      - name: days_vs_estimate
+        description: Delivery date minus estimated date, in days. Positive = late. Non-additive.
+      - name: review_score
+        description: Review score, 1 to 5 (latest review when there are several). Non-additive.
+      - name: review_count
+        description: Reviews on the order.
+      - name: customer_order_number
+        description: Position of this order in the person's orders, 1 = first.
+        data_tests: [not_null]
+      - name: customer_purchase_number
+        description: Position of this checkout in the person's checkouts; split orders share a number.
+        data_tests: [not_null]
+      - name: days_since_previous_order
+        description: Days since the person's previous order. Null on their first order.
+      - name: has_items
+        description: The order has at least one item (D6).
+        data_tests: [not_null]
+      - name: has_payment
+        description: The order has at least one payment (D6).
+        data_tests: [not_null]
+      - name: has_review
+        description: The order has at least one review.
+      - name: has_voucher_payment
+        description: At least one payment line was a voucher.
+      - name: has_review_comment
+        description: At least one review has a written comment.
+      - name: has_mixed_review_scores
+        description: The order's reviews disagree on the score.
+      - name: is_repeat_order
+        description: Part of the person's second or later checkout.
+        data_tests: [not_null]
+      - name: is_delivery_measurable
+        description: Delivered, with a delivery date on or after purchase (D9). The denominator for late rate.
+        data_tests: [not_null]
+      - name: is_late
+        description: Delivered after the estimated date. Null when delivery isn't measurable.
+      - name: has_date_issue
+        description: Any of the D8 date-quality flags below.
+        data_tests: [not_null]
+      - name: has_missing_delivery_date
+        description: Delivered, but no delivery date (D8).
+      - name: has_delivery_date_on_undelivered_order
+        description: Not delivered, but has a delivery date (D8).
+      - name: is_carrier_before_purchase
+        description: Handed to the carrier before it was purchased (D8).
+      - name: is_carrier_before_approval
+        description: Handed to the carrier before approval (D8).
+      - name: is_delivered_before_approval
+        description: Delivered before approval (D8).
+      - name: is_delivered_before_carrier
+        description: Delivered before the carrier received it (D8).
+      - name: purchase_date
+        description: Purchase date; joins to dim_date. Default date for KPIs.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: estimated_delivery_date
+        description: Delivery date promised to the customer.
+      - name: purchased_at
+        description: Purchase timestamp.
+      - name: approved_at
+        description: Payment approval timestamp.
+      - name: delivered_to_carrier_at
+        description: Hand-over to the carrier.
+      - name: delivered_to_customer_at
+        description: Delivery to the customer.
+
+  - name: fct_order_items
+    description: >
+      One row per order item (112,650), for product and seller analysis.
+      Carries the order's status, purchase date and person, so reports can
+      filter items through dim_date and dim_customers without joining this
+      fact to fct_orders. Money columns are additive.
+    columns:
+      - name: order_item_id
+        description: Primary key, `<order_id>-<item_number>`.
+        data_tests: [not_null, unique]
+      - name: order_id
+        description: The order; joins to fct_orders.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: product_id
+        description: Joins to dim_products.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_id
+      - name: seller_id
+        description: Joins to dim_sellers.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sellers')
+                field: seller_id
+      - name: customer_unique_id
+        description: The person; joins to dim_customers (D3).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customers')
+                field: customer_unique_id
+      - name: order_status
+        description: Status of the item's order.
+        data_tests: [not_null]
+      - name: item_number
+        description: Position of the item in its order, 1 = first.
+      - name: price
+        description: Item price in BRL. Additive.
+        data_tests: [not_null]
+      - name: freight_value
+        description: Freight for the item in BRL. Additive.
+        data_tests: [not_null]
+      - name: gross_merchandise_value
+        description: price + freight_value, in BRL (D7). Additive; sums to fct_orders GMV.
+        data_tests: [not_null]
+      - name: is_repeat_order
+        description: The item's order is part of the person's second or later checkout.
+      - name: purchase_date
+        description: Purchase date of the item's order; joins to dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: shipping_limit_at
+        description: Deadline for the seller to hand the item to the carrier.

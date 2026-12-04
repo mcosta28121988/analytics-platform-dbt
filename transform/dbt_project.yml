@@ -32,3 +32,12 @@ vars:
   # mismatch. 273 orders differ by exactly R$0.01 and a few boleto orders by
   # R$0.02-0.03 (Phase 5 investigation).
   payment_rounding_tolerance: 0.05
+
+  # Calendar range of dim_date: whole years around the data, so every order
+  # date has a row (orders span 2016-09 to 2018-10, D11).
+  dim_date_start: "2016-01-01"
+  dim_date_end: "2018-12-31"
+
+  # Default KPI reporting window: the months with dense data (D11).
+  reporting_window_start: "2017-01-01"
+  reporting_window_end: "2018-08-31"

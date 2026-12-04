@@ -2,17 +2,28 @@
 
 _Updated at the end of every work session._
 
-## Current phase: 5, intermediate models (branch `feature/phase-5-intermediate`)
+## Current phase: 6, core star schema (branch `feature/phase-6-core`)
 
-### Phase 5: built and validated (2026-12-03), PR open
+### Phase 6: built and validated (2026-12-04), not committed
+- [x] Seed `product_category_translations_added`: the 2 missing English category names (D5), tested never to override Olist's
+- [x] `dim_date`: 1,096 days (2016-01-01 to 2018-12-31), no gaps, covers every purchase date; Monday week start independent of `WEEK_START`
+- [x] `dim_products`: 32,951 products (equal to raw); English name from Olist 32,328, seed 13, `unknown` 610; `category_name_source` keeps our additions visible
+- [x] `dim_sellers`: 3,095 sellers (equal to staging), location plus first/last order date over all statuses (stable when a status changes later); 42 sellers only had canceled or unavailable orders
+- [x] `dim_customers`: 96,096 people (D3), location from the latest order; lifetime orders add up to 99,441; 2,740 repeat customers (same as Phase 5); 250 people used more than one zip prefix; cohorts 2016-09 to 2018-10
+- [x] `fct_orders`: 99,441 orders, all statuses kept with D6/D8 flags; GMV R$15,843,553.24 and payments R$16,008,872.12 equal staging; 6,534 late of 96,470 measurable, 3,067 repeat orders (same as Phase 5)
+- [x] `fct_order_items`: 112,650 items; price and freight equal staging to the cent; GMV equals `fct_orders`; carries person, status and purchase date so it never needs a fact-to-fact join
+- [x] Relationship test from every fact key to its dimension, and from every date to `dim_date`
+- [x] Full `dbt build`: 19 models, 227 tests, 1 seed, 0 failures (5 known D10 warnings); SQLFluff and pre-commit clean
+- [ ] Commit, PR into main, merge
+
+### Phase 5: complete (2026-12-03), merged (PR #5)
 - [x] dbt profile reads project-namespaced `DBT_OLIST_*` variables; `scripts/set-user-env.ps1` for the dbt VS Code extension
 - [x] 3 aggregates to order grain (items, payments, reviews), each reconciled to staging by a singular test in `tests/reconciliation/`
 - [x] `int_orders_enriched`: 99,441 rows, no fanout (order count, GMV and payment totals reconcile); D8 flags; durations; `is_late` (6,534 of 96,470 measurable, 6.77%, matches D9); `payment_reconciliation_status`
 - [x] D7 root cause found: 382 was float noise; 25 orders (R$205) are unexplained, the rest is rounding or instalment interest (phase0_findings.md, Phase 5 refinements)
 - [x] `int_customer_orders`: every order mapped to the person; same-second orders are one checkout; 2,740 people with more than one purchase
 - [x] Full `dbt build`: 13 models, 153 tests, 0 failures (5 known D10 warnings); SQLFluff and pre-commit clean
-- [x] Review, commit, PR into main
-- [ ] Merge
+- [x] Commit, PR into main, merge
 
 ### Phase 4: complete (2026-12-02), merged (PR #4)
 - [x] 8 staging views, one per raw table: renamed, typed, deduplicated across raw files on the primary key
@@ -90,6 +101,10 @@ _Updated at the end of every work session._
 | 2026-12-03 | Payment differences up to R$0.05 count as rounding (`payment_rounding_tolerance` var) | dbt_project.yml |
 | 2026-12-03 | A duration is null when its timestamps are in an impossible order; the order stays, flagged | int_orders_enriched.sql |
 | 2026-12-03 | A repeat is a new checkout: orders with the same purchase timestamp share a `customer_purchase_number` | int_customer_orders.sql |
+| 2026-12-04 | Raw CSVs stay as delivered; category translation happens in `dim_products`, and `category_name_source` marks our seed additions | dim_products.sql |
+| 2026-12-04 | Seller and customer activity dates use every order, any status: the purchase date never changes, a status can | dim_sellers.sql, dim_customers.sql |
+| 2026-12-04 | Customer location = latest order; facts keep every order and flag D6/D8 cases, marts decide exclusions | dim_customers.sql, fct_orders.sql |
+| 2026-12-04 | `fct_order_items` carries person, status and purchase date, so Power BI never joins one fact to another | fct_order_items.sql |
 
 ## Environment notes
 - `dbt --version` = 2.0.11, which is **dbt Fusion** (Rust engine, dbt Core v2); key-pair auth confirmed working. 2.0.13 is available (`dbt system update`), not applied yet.
