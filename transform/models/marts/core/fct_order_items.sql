@@ -1,9 +1,55 @@
--- One row per order item (112,650), for product and seller analysis.
--- Carries the order's status, purchase date and person, so Power BI can
--- filter items by date, status or customer straight from dim_date and
--- dim_customers, without joining this fact to fct_orders.
+-- One row per order item, for product and seller analysis. Carries the
+-- order's status, purchase date and person, so Power BI can filter items by
+-- date, status or customer straight from dim_date and dim_customers, without
+-- joining this fact to fct_orders.
+--
+-- Incremental (ADR 0003): items never change, but their order's status does,
+-- and the status decides is_sales_order. So each run reprocesses the items of
+-- every order that received a new version since the last run, with a
+-- lookback window for late or re-run loads. A new item always arrives in the
+-- same batch as its order's first version, so it is picked up the same way.
 
-with order_items as (
+{{
+    config(
+        materialized='incremental',
+        unique_key='order_item_id',
+        incremental_strategy='merge',
+        on_schema_change='fail'
+    )
+}}
+
+with
+{% if is_incremental() %}
+    watermark as (
+
+        -- the latest order load already in this table, minus the lookback
+        select
+            dateadd(
+                'day',
+                -{{ var('incremental_lookback_days') }},
+                max(_order_loaded_at)
+            ) as loaded_since
+        from {{ this }}
+
+    ),
+{% endif %}
+
+orders as (
+
+    -- latest version of each order and when it was loaded; on an incremental
+    -- run, only orders with a version newer than the watermark
+    select
+        latest_orders.order_id,
+        latest_orders._loaded_at
+    from {{ ref('stg_olist__orders') }} as latest_orders
+    {% if is_incremental() %}
+        inner join watermark
+            on latest_orders._loaded_at > watermark.loaded_since
+    {% endif %}
+
+),
+
+order_items as (
 
     select
         order_item_id,
@@ -63,11 +109,17 @@ final as (
         customer_orders.purchase_date,
 
         -- timestamps
-        order_items.shipping_limit_at
+        order_items.shipping_limit_at,
 
-    from order_items
+        -- pipeline metadata: when the order's latest version was loaded, the
+        -- watermark for the next incremental run
+        orders._loaded_at as _order_loaded_at
+
+    from orders
+    inner join order_items
+        on orders.order_id = order_items.order_id
     inner join customer_orders
-        on order_items.order_id = customer_orders.order_id
+        on orders.order_id = customer_orders.order_id
 
 )
 

@@ -1,7 +1,19 @@
-"""Load an Olist snapshot into OLIST_RAW.OLIST through an internal stage (PUT + COPY INTO).
+"""Load Olist files into OLIST_RAW.OLIST through an internal stage (PUT + COPY INTO).
 
     python -m olist_ingest.load                          # latest snapshot, all in-scope files
     python -m olist_ingest.load --only orders,sellers    # a subset of tables
+
+Daily replay batches (ADR 0003), from data/landing/olist/load_date=D/:
+
+    python -m olist_ingest.load --next                   # the next business day (generated if needed)
+    python -m olist_ingest.load --through 2018-07-10     # every missing day up to this one
+    python -m olist_ingest.load --reset-raw --yes        # empty the 8 raw tables (rebuild)
+
+Batches load strictly in business-date order: staging keeps the newest version of each
+row, so a day loaded before the previous one would let older order statuses win. A day
+counts as loaded only when every file in its manifest is in RAW with the expected row
+count, so the next day is always derived from RAW itself: a partly failed day is retried,
+and an emptied RAW starts again from the opening history.
 
 Design (ADR 0001, ADR 0002):
 - RAW is as delivered: every source column is VARCHAR, no business logic. Typing and
@@ -27,10 +39,15 @@ import argparse
 import csv
 import json
 import re
+import shutil
 import sys
+import tempfile
 import uuid
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from pathlib import Path
 
+from olist_ingest import replay
 from olist_ingest.config import DOCS_DIR, SOURCES, SourceFile, latest_snapshot_dir
 from olist_ingest.snowflake_conn import connect
 
@@ -170,85 +187,245 @@ def write_report(results: list[dict], load_id: str, snapshot: str) -> None:
     REPORT_PATH.write_text("\n".join(lines), encoding="utf-8")
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--only", help="comma-separated table names, e.g. orders,sellers")
-    args = parser.parse_args()
+@dataclass
+class FileJob:
+    """One file to load: where it is, where it is staged, and what RAW must hold after."""
+    src: SourceFile
+    path: Path
+    stage_dir: str
+    expected_rows: int
+    sha256: str
+    content_addressed: bool = False
 
+    @property
+    def staged_name(self) -> str:
+        """Name in the stage. Staged files are never overwritten, so a replay batch that
+        is regenerated with different content must not reuse a name: replay files carry
+        the start of their SHA-256, and COPY can only ever load the bytes in the manifest."""
+        if self.content_addressed:
+            return f"{self.path.stem}_{self.sha256[:12]}{self.path.suffix}.gz"
+        return self.path.name + ".gz"
+
+    @property
+    def source_file(self) -> str:
+        return f"{self.stage_dir}/{self.staged_name}"
+
+
+SOURCES_BY_TABLE = {s.table: s for s in SOURCES if s.in_scope}
+
+
+def snapshot_jobs(only: set[str] | None) -> tuple[str, list[FileJob]]:
+    """The Phase 2 full load: every in-scope file of the latest Kaggle snapshot."""
     snapshot_dir = latest_snapshot_dir()
     load_date = snapshot_dir.name.split("=", 1)[1]
-    stage_dir = f"load_date={load_date}"
     manifest = {f["filename"]: f for f in
                 json.loads((snapshot_dir / "_manifest.json").read_text())["files"]}
+    jobs = [
+        FileJob(s, snapshot_dir / s.filename, f"load_date={load_date}",
+                manifest[s.filename]["row_count"], manifest[s.filename]["sha256"])
+        for s in SOURCES_BY_TABLE.values() if only is None or s.table in only
+    ]
+    return load_date, jobs
 
-    sources = [s for s in SOURCES if s.in_scope]
-    if args.only:
-        wanted = {t.strip() for t in args.only.split(",")}
-        unknown = wanted - {s.table for s in sources}
-        if unknown:
-            parser.error(f"unknown or out-of-scope tables: {sorted(unknown)}")
-        sources = [s for s in sources if s.table in wanted]
 
-    load_id = str(uuid.uuid4())
-    print(f"Load {load_id}: snapshot {load_date}, {len(sources)} file(s) -> {SCHEMA}")
+def batch_jobs(day: date) -> list[FileJob]:
+    """The files of one replay batch, from its manifest (ADR 0003)."""
+    batch_dir = replay.LANDING_DIR / f"load_date={day.isoformat()}"
+    manifest = json.loads((batch_dir / "_manifest.json").read_text())
+    return [
+        FileJob(SOURCES_BY_TABLE[f["table"]], batch_dir / f["filename"],
+                f"load_date={day.isoformat()}", f["row_count"], f["sha256"],
+                content_addressed=True)
+        for f in manifest["files"]
+    ]
+
+
+def replay_schedule() -> list[tuple[date, bool]]:
+    """Every replay batch in load order: (business date, is the opening history)."""
+    return [(replay.OPENING_DATE, True)] + [
+        (d, False) for d in replay.replay_days(replay.LAST_DAY)
+    ]
+
+
+def loaded_rows_by_file(cur) -> dict[str, int]:
+    """Rows in RAW per staged file of the replay, across all 8 tables."""
+    union = "\n    union all\n    ".join(
+        f"select _source_file from {SCHEMA}.{s.table.upper()} "
+        f"where _load_date between %(first)s and %(last)s"
+        for s in SOURCES_BY_TABLE.values()
+    )
+    cur.execute(
+        f"select _source_file, count(*) from (\n    {union}\n) group by 1",
+        {"first": replay.OPENING_DATE, "last": replay.LAST_DAY},
+    )
+    return dict(cur.fetchall())
+
+
+def batch_is_loaded(day: date, loaded: dict[str, int]) -> bool:
+    batch_dir = replay.LANDING_DIR / f"load_date={day.isoformat()}"
+    if not (batch_dir / "_manifest.json").exists():
+        return False
+    return all(loaded.get(job.source_file, 0) == job.expected_rows for job in batch_jobs(day))
+
+
+def next_batch(cur) -> tuple[date, bool] | None:
+    """The first replay batch that is not fully in RAW, or None when the replay is done."""
+    loaded = loaded_rows_by_file(cur)
+    for day, opening in replay_schedule():
+        if not batch_is_loaded(day, loaded):
+            return day, opening
+    return None
+
+
+def load_files(cur, jobs: list[FileJob], load_id: str, load_date: str) -> list[dict]:
+    """PUT + COPY each file, reconcile it with RAW and record it in the audit table."""
     results = []
+    for job in jobs:
+        src = job.src
+        started = datetime.now(UTC).replace(tzinfo=None)
+        result = {
+            "load_id": load_id, "load_date": load_date, "table_name": src.table.upper(),
+            "source_file": job.source_file, "file_sha256": job.sha256,
+            "expected_rows": job.expected_rows, "rows_loaded": 0, "rows_in_raw": 0,
+            "started_at": started, "message": None,
+        }
+        try:
+            header = read_header(job.path)
+            ensure_table(cur, src, header)
+            # OVERWRITE = FALSE: a staged file is immutable once landed. PUT keeps the
+            # local file name, so a content-addressed file is uploaded from a copy that
+            # already carries its staged name.
+            with tempfile.TemporaryDirectory() as tmp:
+                upload = job.path
+                if job.content_addressed:
+                    upload = Path(tmp) / job.staged_name.removesuffix(".gz")
+                    shutil.copyfile(job.path, upload)
+                cur.execute(f"put 'file://{upload.as_posix()}' @{STAGE}/{job.stage_dir}/ "
+                            "auto_compress = true overwrite = false")
+            result["rows_loaded"] = copy_file(cur, src, header, job.stage_dir,
+                                              job.staged_name, load_id, load_date)
+            result["rows_in_raw"] = rows_in_raw(cur, src.table, job.source_file)
+            if result["rows_in_raw"] != job.expected_rows:
+                result["status"] = "MISMATCH"
+            elif result["rows_loaded"] == 0:
+                result["status"] = "ALREADY_LOADED"
+            else:
+                result["status"] = "LOADED"
+        # Record any failure in the audit table, keep going, and fail the run at the end.
+        except Exception as e:  # noqa: BLE001
+            result["status"] = "FAILED"
+            result["message"] = str(e).splitlines()[0][:500]
+        result["finished_at"] = datetime.now(UTC).replace(tzinfo=None)
+        results.append(result)
+
+        cur.execute(
+            f"""insert into {AUDIT_TABLE} (load_id, load_date, table_name, source_file,
+                file_sha256, expected_rows, rows_loaded, rows_in_raw, status,
+                started_at, finished_at, message)
+                values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+            tuple(result[k] for k in (
+                "load_id", "load_date", "table_name", "source_file", "file_sha256",
+                "expected_rows", "rows_loaded", "rows_in_raw", "status",
+                "started_at", "finished_at", "message")),
+        )
+        print(f"  {src.table:<22} expected {job.expected_rows:>9,}  "
+              f"loaded {result['rows_loaded']:>9,}  in RAW {result['rows_in_raw']:>9,}  "
+              f"{result['status']}" + (f"  ({result['message']})" if result["message"] else ""))
+    return results
+
+
+def all_ok(results: list[dict]) -> bool:
+    return all(r["status"] in ("LOADED", "ALREADY_LOADED") for r in results)
+
+
+def reset_raw(cur) -> None:
+    """Empty the 8 raw tables for a rebuild. TRUNCATE (unlike DELETE) also clears COPY's
+    load history, so the same files can be loaded again. The audit table is kept."""
+    for s in SOURCES_BY_TABLE.values():
+        cur.execute(f"truncate table if exists {SCHEMA}.{s.table.upper()}")
+        print(f"  truncated {SCHEMA}.{s.table.upper()}")
+
+
+def non_replay_rows(cur) -> int:
+    """Rows in RAW from outside the replay window, e.g. the Phase 2 full snapshot load."""
+    cur.execute(
+        f"select count(*) from {SCHEMA}.ORDERS "
+        "where _load_date not between %(first)s and %(last)s",
+        {"first": replay.OPENING_DATE, "last": replay.LAST_DAY},
+    )
+    return cur.fetchone()[0]
+
+
+def load_replay(cur, through: date | None) -> bool:
+    """Load the next missing replay batch, or every missing batch up to `through`."""
+    if table_columns(cur, "orders") and (other := non_replay_rows(cur)):
+        print(f"RAW holds {other:,} orders from a non-replay load (the full snapshot). "
+              "Replay batches would mix with them. Run --reset-raw --yes first.")
+        return False
+    snap = None
+    while True:
+        pending = next_batch(cur)
+        if pending is None:
+            print(f"Replay complete: every batch up to {replay.LAST_DAY} is in RAW.")
+            return True
+        day, opening = pending
+        if through is not None and day > through:
+            print(f"Every batch up to {through} is in RAW.")
+            return True
+        batch_dir = replay.LANDING_DIR / f"load_date={day.isoformat()}"
+        if not (batch_dir / "_manifest.json").exists():
+            snap = snap or replay.Snapshot(latest_snapshot_dir())
+            replay.write_batch(snap, day, opening)
+        load_id = str(uuid.uuid4())
+        kind = "opening history" if opening else "daily batch"
+        print(f"Load {load_id}: {kind} {day} -> {SCHEMA}")
+        if not all_ok(load_files(cur, batch_jobs(day), load_id, day.isoformat())):
+            return False
+        if through is None:
+            return True
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--only", help="snapshot load: comma-separated tables, e.g. orders")
+    mode.add_argument("--next", action="store_true", help="load the next replay batch")
+    mode.add_argument("--through", type=date.fromisoformat,
+                      help="load every missing replay batch up to this business date")
+    mode.add_argument("--reset-raw", action="store_true", help="empty the 8 raw tables")
+    parser.add_argument("--yes", action="store_true", help="confirm --reset-raw")
+    args = parser.parse_args()
+
+    if args.reset_raw and not args.yes:
+        parser.error("--reset-raw empties OLIST_RAW.OLIST; add --yes to confirm")
+    if args.through and not replay.OPENING_DATE <= args.through <= replay.LAST_DAY:
+        parser.error(f"replay batches run from {replay.OPENING_DATE} to {replay.LAST_DAY}")
 
     with connect(role=ROLE, warehouse=WAREHOUSE) as conn, conn.cursor() as cur:
         for sql in SETUP_SQL:
             cur.execute(sql)
 
-        for src in sources:
-            started = datetime.now(UTC).replace(tzinfo=None)
-            path = snapshot_dir / src.filename
-            staged_name = src.filename + ".gz"
-            source_file = f"{stage_dir}/{staged_name}"
-            expected = manifest[src.filename]["row_count"]
-            result = {
-                "load_id": load_id, "load_date": load_date, "table_name": src.table.upper(),
-                "source_file": source_file, "file_sha256": manifest[src.filename]["sha256"],
-                "expected_rows": expected, "rows_loaded": 0, "rows_in_raw": 0,
-                "started_at": started, "message": None,
-            }
-            try:
-                header = read_header(path)
-                ensure_table(cur, src, header)
-                # OVERWRITE = FALSE: a staged file is immutable once landed.
-                cur.execute(f"put 'file://{path.as_posix()}' @{STAGE}/{stage_dir}/ "
-                            "auto_compress = true overwrite = false")
-                result["rows_loaded"] = copy_file(cur, src, header, stage_dir, staged_name,
-                                                  load_id, load_date)
-                result["rows_in_raw"] = rows_in_raw(cur, src.table, source_file)
-                if result["rows_in_raw"] != expected:
-                    result["status"] = "MISMATCH"
-                elif result["rows_loaded"] == 0:
-                    result["status"] = "ALREADY_LOADED"
-                else:
-                    result["status"] = "LOADED"
-            # Record any failure in the audit table, keep going, and fail the run at the end.
-            except Exception as e:  # noqa: BLE001
-                result["status"] = "FAILED"
-                result["message"] = str(e).splitlines()[0][:500]
-            result["finished_at"] = datetime.now(UTC).replace(tzinfo=None)
-            results.append(result)
+        if args.reset_raw:
+            reset_raw(cur)
+            return 0
+        if args.next or args.through:
+            return 0 if load_replay(cur, args.through) else 1
 
-            cur.execute(
-                f"""insert into {AUDIT_TABLE} (load_id, load_date, table_name, source_file,
-                    file_sha256, expected_rows, rows_loaded, rows_in_raw, status,
-                    started_at, finished_at, message)
-                    values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                tuple(result[k] for k in (
-                    "load_id", "load_date", "table_name", "source_file", "file_sha256",
-                    "expected_rows", "rows_loaded", "rows_in_raw", "status",
-                    "started_at", "finished_at", "message")),
-            )
-            print(f"  {src.table:<22} expected {expected:>9,}  loaded {result['rows_loaded']:>9,}"
-                  f"  in RAW {result['rows_in_raw']:>9,}  {result['status']}"
-                  + (f"  ({result['message']})" if result["message"] else ""))
+        # Phase 2: full load of the Kaggle snapshot
+        only = None
+        if args.only:
+            only = {t.strip() for t in args.only.split(",")}
+            unknown = only - set(SOURCES_BY_TABLE)
+            if unknown:
+                parser.error(f"unknown or out-of-scope tables: {sorted(unknown)}")
+        load_date, jobs = snapshot_jobs(only)
+        load_id = str(uuid.uuid4())
+        print(f"Load {load_id}: snapshot {load_date}, {len(jobs)} file(s) -> {SCHEMA}")
+        results = load_files(cur, jobs, load_id, load_date)
 
     write_report(results, load_id, load_date)
     print(f"Report: {REPORT_PATH.relative_to(DOCS_DIR.parent)}")
-    ok = all(r["status"] in ("LOADED", "ALREADY_LOADED") for r in results)
-    return 0 if ok else 1
+    return 0 if all_ok(results) else 1
 
 
 if __name__ == "__main__":
