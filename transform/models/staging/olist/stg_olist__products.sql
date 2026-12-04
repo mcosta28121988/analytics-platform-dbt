@@ -30,6 +30,7 @@ renamed as (
         -- load metadata
         _source_file,
         _load_id,
+        _load_date,
         _loaded_at
 
     from source
@@ -38,12 +39,7 @@ renamed as (
 
 deduplicated as (
 
-    select *
-    from renamed
-    qualify row_number() over (
-        partition by product_id
-        order by _loaded_at desc, _source_file desc
-    ) = 1
+    {{ latest_version('renamed', 'product_id') }}
 
 )
 

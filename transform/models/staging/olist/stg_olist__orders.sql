@@ -1,60 +1,29 @@
--- One row per order. Thin cleanup of raw orders: rename, cast, deduplicate.
--- No business logic here: validity flags (D8) and lateness (D9) come later.
+-- One row per order: its latest version (D3 and D8 logic comes later).
+-- Typing lives in stg_olist__order_versions, so the current state and the
+-- status history always read the same columns the same way.
 
-with source as (
-
-    select * from {{ source('olist', 'orders') }}
-
-),
-
-renamed as (
+with order_versions as (
 
     select
-        -- ids
         order_id,
         customer_id,
-
-        -- strings
         order_status,
-
-        -- dates: the estimate is always midnight in raw, so it is a date
-        to_date(
-            order_estimated_delivery_date, 'YYYY-MM-DD HH24:MI:SS'
-        ) as estimated_delivery_date,
-
-        -- timestamps (Brazil local time as delivered, no time zone)
-        to_timestamp_ntz(
-            order_purchase_timestamp, 'YYYY-MM-DD HH24:MI:SS'
-        ) as purchased_at,
-        to_timestamp_ntz(
-            order_approved_at, 'YYYY-MM-DD HH24:MI:SS'
-        ) as approved_at,
-        to_timestamp_ntz(
-            order_delivered_carrier_date, 'YYYY-MM-DD HH24:MI:SS'
-        ) as delivered_to_carrier_at,
-        to_timestamp_ntz(
-            order_delivered_customer_date, 'YYYY-MM-DD HH24:MI:SS'
-        ) as delivered_to_customer_at,
-
-        -- load metadata (lineage back to the raw file)
+        estimated_delivery_date,
+        purchased_at,
+        approved_at,
+        delivered_to_carrier_at,
+        delivered_to_customer_at,
         _source_file,
         _load_id,
+        _load_date,
         _loaded_at
-
-    from source
+    from {{ ref('stg_olist__order_versions') }}
 
 ),
 
 deduplicated as (
 
-    -- Raw is append-only: from Phase 8 the same order can arrive in several
-    -- files. Keep the most recently loaded version of each order.
-    select *
-    from renamed
-    qualify row_number() over (
-        partition by order_id
-        order by _loaded_at desc, _source_file desc
-    ) = 1
+    {{ latest_version('order_versions', 'order_id') }}
 
 )
 

@@ -63,11 +63,14 @@ Every KPI is defined in `docs/metrics.md`: formula, grain, exclusions (D6 orders
 items, D8 flagged dates), date logic (purchase date by default) and the default reporting
 window, 2017-01-01 to 2018-08-31 (D11). Marts are tested by reconciling back to the facts.
 
-## Phase 8 additions on top of these models
+## Phase 8 additions on top of these models (done, ADR 0003)
 
-- Incremental `fct_order_items` once the daily replay feeds new raw files.
-- Snapshot of order status: the one entity whose changes over time are meaningful.
-- Macro for the deduplication block repeated across the staging models.
+- `fct_order_items` is incremental: merge on `order_item_id`, reprocessing the items of
+  orders that received a new version since the last run (3-day lookback).
+- Order-status history as `fct_order_status_history`, built from every raw version
+  (`stg_olist__order_versions`) instead of a dbt snapshot: raw already keeps every version
+  with its business date.
+- `latest_version` macro for the deduplication block of the staging models.
 
 ## Choices made (2026-12-04)
 

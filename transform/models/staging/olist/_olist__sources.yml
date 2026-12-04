@@ -7,9 +7,11 @@ version: 2
 # - Raw is append-only: once the daily replay runs (Phase 8), one order_id can appear in
 #   several files. So key uniqueness is tested *within a file* (key + _source_file), which
 #   stays true forever. Uniqueness across files is a staging test, after deduplication.
-# - Freshness is deliberately not configured yet. The data is a one-off historical
-#   snapshot, so any freshness threshold on _loaded_at would fail the day after the load
-#   and teach us nothing. It is added on _loaded_at when the daily replay starts (Phase 8).
+# - Freshness is checked on orders, the table every daily batch touches (ADR 0003). The
+#   pipeline runs once a day, so a warning means one run was missed and an error means
+#   two. Checked with `dbt source freshness`, not by `dbt build`. The replay ends on
+#   2018-08-31 by design; after its last batch the check will go stale, which is the
+#   correct signal that no new data is arriving.
 
 sources:
   - name: olist
@@ -24,6 +26,11 @@ sources:
     tables:
       - name: orders
         description: Order header and lifecycle timestamps. One row per order per file.
+        config:
+          loaded_at_field: _loaded_at
+          freshness:
+            warn_after: {count: 30, period: hour}
+            error_after: {count: 54, period: hour}
         data_tests:
           - unique_combination_of_columns:
               arguments:

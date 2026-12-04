@@ -339,7 +339,10 @@ models:
 
   - name: fct_order_items
     description: >
-      One row per order item (112,650), for product and seller analysis.
+      One row per order item, for product and seller analysis. Incremental
+      (merge on order_item_id): each run reprocesses the items of orders that
+      received a new version since the last run, because the order's status
+      decides is_sales_order (ADR 0003).
       Carries the order's status, purchase date and person, so reports can
       filter items through dim_date and dim_customers without joining this
       fact to fct_orders. Money columns are additive.
@@ -411,3 +414,53 @@ models:
                 field: calendar_date
       - name: shipping_limit_at
         description: Deadline for the seller to hand the item to the carrier.
+      - name: _order_loaded_at
+        description: >
+          When the latest version of the item's order was loaded into RAW.
+          Pipeline metadata: the watermark for incremental runs.
+
+  - name: fct_order_status_history
+    description: >
+      One row per order and status it passed through, with the business dates
+      the status was valid (ADR 0003). Built from every raw version
+      (stg_olist__order_versions) rather than a dbt snapshot: raw already holds
+      every version with its business date, and the history can be rebuilt.
+      History starts with the opening batch (2018-06-30): an order purchased
+      earlier shows its state on that date as its first observed status.
+      canceled, unavailable, invoiced and processing start on the order's last
+      event day, a documented simplification (ADR 0003).
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, valid_from]
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, status_sequence]
+    columns:
+      - name: order_id
+        description: Joins to fct_orders.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: order_status
+        description: The status in this period.
+        data_tests: [not_null]
+      - name: status_sequence
+        description: Position of this status in the order's observed history, 1 = first.
+        data_tests: [not_null]
+      - name: is_current
+        description: The order's current status. Exactly one per order.
+        data_tests: [not_null]
+      - name: valid_from
+        description: Business date this status was first observed; joins to dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: valid_to
+        description: Business date the next status started (exclusive). Null while current.

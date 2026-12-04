@@ -57,9 +57,49 @@ models:
       - &load_id
         name: _load_id
         description: "{{ doc('col_load_id') }}"
+      - &load_date
+        name: _load_date
+        description: "{{ doc('col_load_date') }}"
       - &loaded_at
         name: _loaded_at
         description: "{{ doc('col_loaded_at') }}"
+
+  - name: stg_olist__order_versions
+    description: >
+      Every version of every order, typed the same way as stg_olist__orders:
+      one row per order per raw batch that delivered it. With the daily replay
+      (ADR 0003) an order arrives again whenever its status or a lifecycle
+      timestamp changes, so this is the order's history as the pipeline
+      observed it. Read by stg_olist__orders (latest version) and
+      fct_order_status_history.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, _load_date]
+    columns:
+      - name: order_id
+        description: Order identifier. Not unique here; unique per _load_date.
+        data_tests: [not_null]
+      - name: customer_id
+        description: Per-order customer key (D3).
+      - name: order_status
+        description: Status in this version.
+        data_tests: [not_null]
+      - name: estimated_delivery_date
+        description: Delivery date promised at purchase.
+      - name: purchased_at
+        description: When the customer placed the order.
+        data_tests: [not_null]
+      - name: approved_at
+        description: Approval time, if already known in this version.
+      - name: delivered_to_carrier_at
+        description: Hand-over to the carrier, if already known in this version.
+      - name: delivered_to_customer_at
+        description: Delivery to the customer, if already known in this version.
+      - *source_file
+      - *load_id
+      - *load_date
+      - *loaded_at
 
   - name: stg_olist__order_items
     description: >
@@ -122,6 +162,7 @@ models:
                 severity: warn
       - *source_file
       - *load_id
+      - *load_date
       - *loaded_at
 
   - name: stg_olist__customers
@@ -146,6 +187,7 @@ models:
         data_tests: [not_null]
       - *source_file
       - *load_id
+      - *load_date
       - *loaded_at
 
   - name: stg_olist__products
@@ -191,6 +233,7 @@ models:
         description: Package width in centimetres.
       - *source_file
       - *load_id
+      - *load_date
       - *loaded_at
 
   - name: stg_olist__sellers
@@ -212,6 +255,7 @@ models:
         data_tests: [not_null]
       - *source_file
       - *load_id
+      - *load_date
       - *loaded_at
 
   - name: stg_olist__order_payments
@@ -262,6 +306,7 @@ models:
                 severity: warn
       - *source_file
       - *load_id
+      - *load_date
       - *loaded_at
 
   - name: stg_olist__order_reviews
@@ -304,6 +349,7 @@ models:
         data_tests: [not_null]
       - *source_file
       - *load_id
+      - *load_date
       - *loaded_at
 
   - name: stg_olist__product_category_translations
@@ -320,4 +366,5 @@ models:
         data_tests: [not_null]
       - *source_file
       - *load_id
+      - *load_date
       - *loaded_at

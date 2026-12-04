@@ -2,9 +2,26 @@
 
 _Updated at the end of every work session._
 
-## Current phase: 7, business marts (branch `feature/phase-7-marts`)
+## Current phase: 8, daily replay (branch `feature/phase-8-replay`)
 
-### Phase 7: built and validated (2026-12-04), not committed
+### Phase 8: built and validated (2026-12-04), not committed
+- [x] Replay window: opening history as of 2018-06-30, daily batches 2018-07-01 to 2018-08-31; `OLIST_RAW.OLIST` rebuilt for the replay
+- [x] ADR 0003 (replay semantics) accepted
+- [x] `olist_ingest.replay`: opening history + 62 daily batches (64 MB, gitignored), deterministic (byte-identical on regeneration)
+- [x] Validated in memory: 99,362 closed orders equal the snapshot, 59 still open on 2018-08-31 keep their last-day state, 20 later orders never emitted; every other row delivered once and unchanged; 128,238 order versions, none going backwards
+- [x] Found by the validation: 261 orders handed to the carrier before approval (D8) moved back from `shipped` to `approved`; status is now the furthest lifecycle step reached (ADR 0003)
+- [x] Loader: `--next` / `--through` load replay batches in business-date order; the next day comes from RAW (every manifest file present with its row count); refuses to mix with the full snapshot load; `--reset-raw --yes` truncates the 8 tables
+- [x] First full load: 63 batches, 442 files reconciled, 128,238 order versions; `--next` afterwards loads nothing
+- [x] Found by the first dbt build: 17 reviews referenced orders not in RAW. 59 reviews in the snapshot were answered before their order's purchase; they now arrive on the purchase day at the earliest (ADR 0003). New replay check: nothing arrives before what it references (it fails on the old rule with 51 orphans)
+- [x] Found by the reload: PUT never overwrites a staged file, so the regenerated opening batch loaded the old reviews file (reconciliation: 83,909 loaded vs 83,907 expected). Replay files are now staged under names carrying their SHA-256, so changed content always gets a new name
+- [x] RAW rebuilt with the corrected batches in three steps (to 07-31, 08-15, 08-31): 63 batches, 0 mismatches; `--next` afterwards loads nothing
+- [x] dbt: `latest_version` macro (business date first) in all 8 staging models; `stg_olist__order_versions`; `fct_order_status_history` (127,950 rows; 14,513 orders changed status during the replay); source freshness on orders (30 h warn, 54 h error)
+- [x] Incremental `fct_order_items` proven: two incremental runs with zero lookback (the second step reprocessed 7,077 items: 4,850 new, 2,227 whose order changed) equal a full rebuild row for row (112,649 rows, 0 differences)
+- [x] Replay vs Phase 7, every difference explained: 20 orders purchased after 2018-08-31 (one sales order, R$166.46); 59 orders still in transit on 2018-08-31 (all delivered late in the snapshot); D8 flags unchanged (1,396)
+- [x] Full `dbt build`: 28 models, 301 tests, 1 seed, 0 failures (5 known D10 warnings); ruff, SQLFluff, pre-commit clean
+- [ ] Commit, PR into main, merge
+
+### Phase 7: complete (2026-12-04), merged (PR #7)
 - [x] `docs/metrics.md`: every KPI with formula, grain, exclusions and date logic; marts store sums and counts only
 - [x] Decisions: daily sales grain, separate `mart_sellers`, category sales in their own mart, canceled/unavailable orders are not sales (model_plan.md)
 - [x] Facts: `customer_state` at order time and `is_sales_order` (rule in the `non_sales_order_statuses` var, one macro)
@@ -17,7 +34,7 @@ _Updated at the end of every work session._
 - [x] `mart_delivery_performance` (day × state, sales orders): 6,534 late of 96,470 measurable (6.77%, D9), average delivery 12.56 days, 11.88 days before the estimate, approval 0.43 days
 - [x] `mart_customer_satisfaction` (day × state × score × delivery status, every reviewed order): 98,673 reviewed orders, average 4.09 (equal to staging); on-time 4.29, late 2.27, 1-star share 6.6% on time vs 53.8% late
 - [x] Full `dbt build`: 26 models, 287 tests, 1 seed, 0 failures (5 known D10 warnings); SQLFluff and pre-commit clean
-- [ ] Commit, PR into main, merge
+- [x] Commit, PR into main, merge
 
 ### Phase 6: complete (2026-12-04), merged (PR #6)
 - [x] Seed `product_category_translations_added`: the 2 missing English category names (D5), tested never to override Olist's
@@ -124,6 +141,10 @@ _Updated at the end of every work session._
 | 2026-12-04 | Marts store sums and counts only; Power BI computes every ratio as a ratio of sums | metrics.md |
 | 2026-12-04 | Sales by state use the state on the order, not the person's latest state | fct_orders.sql |
 | 2026-12-04 | Dev schema comes from `DBT_OLIST_DEV_SCHEMA` with no default, so a missing value stops dbt instead of building into another developer's schema | transform/README.md |
+| 2026-12-04 | Daily feed = replay of the snapshot: opening history as of 2018-06-30, daily batches to 2018-08-31; RAW rebuilt for it | ADR 0003 |
+| 2026-12-04 | Order status as of D = furthest lifecycle step reached; untimed statuses (canceled, invoiced...) start on the last event day; reviews arrive when answered, never before their order | ADR 0003 |
+| 2026-12-04 | Batches load in business-date order; the next day is derived from RAW; replay files are staged under content-addressed names | ADR 0003, load.py |
+| 2026-12-04 | Status history from raw versions, not a dbt snapshot; `fct_order_items` incremental with a 3-day lookback | ADR 0003 |
 
 ## Environment notes
 - `dbt --version` = 2.0.11, which is **dbt Fusion** (Rust engine, dbt Core v2); key-pair auth confirmed working. 2.0.13 is available (`dbt system update`), not applied yet.
@@ -135,5 +156,5 @@ _Updated at the end of every work session._
 ## Open issues
 - kaggle 2.2.5 imports `six` without declaring it; pinned `six` in pyproject.toml (fixed)
 - Key-pair gotcha (2026-11-26): an encrypted key with a wrong/missing passphrase surfaces as "Authentication failed. Unspecified"; verify locally by loading the key with `cryptography` first
-- COPY load history lasts 64 days; a file restaged after that would load twice. The Phase 8 replay must use unique file names per load date (ADR 0002)
+- ~~COPY load history lasts 64 days; a file restaged after that would load twice~~ resolved in Phase 8: replay files carry their date and SHA-256 in the staged name (ADR 0003)
 - ~~Root cause of the 382 payment/item mismatches~~ resolved in Phase 5 (D7, phase0_findings.md)

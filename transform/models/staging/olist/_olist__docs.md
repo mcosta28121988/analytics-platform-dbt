@@ -12,7 +12,13 @@ When the row was loaded into raw. Deduplication keeps the latest version of a ke
 {% enddocs %}
 
 {% docs staging_dedup %}
-Deduplicated across raw files on the primary key: raw is append-only, so from the
-daily replay (Phase 8) the same key can arrive in several files. The most recently
-loaded version wins. No other rows are removed.
+Deduplicated across raw files on the primary key with the `latest_version` macro: raw
+is append-only, so with the daily replay (ADR 0003) the same key arrives in several
+files, one per change. The version with the newest business date (`_load_date`) wins,
+then the newest load. No other rows are removed.
+{% enddocs %}
+
+{% docs col_load_date %}
+Business date of the batch that delivered the row: the snapshot date for a full load,
+the simulated day for a replay batch (ADR 0003).
 {% enddocs %}
