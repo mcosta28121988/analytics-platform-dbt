@@ -223,6 +223,17 @@ models:
       - name: order_status
         description: Order status as delivered by Olist.
         data_tests: [not_null]
+      - name: customer_state
+        description: >
+          Customer state on this order (order time), not the person's latest
+          state in dim_customers. Sales are attributed to where they shipped.
+        data_tests: [not_null]
+      - name: is_sales_order
+        description: >
+          The order counts as a sale (metrics.md): it has items and its status
+          is not in the non_sales_order_statuses var (canceled, unavailable).
+          Every mart filters on this flag.
+        data_tests: [not_null]
       - name: main_payment_type
         description: Payment type with the largest share of the order's payments. Null when there is no payment (D6).
       - name: payment_reconciliation_status
@@ -370,6 +381,12 @@ models:
                 field: customer_unique_id
       - name: order_status
         description: Status of the item's order.
+        data_tests: [not_null]
+      - name: customer_state
+        description: Customer state on the item's order (order time).
+        data_tests: [not_null]
+      - name: is_sales_order
+        description: The item's order counts as a sale; same rule as fct_orders.is_sales_order.
         data_tests: [not_null]
       - name: item_number
         description: Position of the item in its order, 1 = first.

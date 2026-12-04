@@ -49,13 +49,15 @@ Design decisions:
 
 ## Phase 7: business marts (tables, read by Power BI)
 
-| Mart | Business questions |
-|---|---|
-| `mart_sales` | orders, GMV, average order value, items per order, period-over-period, by day, state and category |
-| `mart_customers` | repeat-purchase rate, cohort retention, lifetime value by cohort |
-| `mart_products` | revenue and volume by category and product, price band, review score, seller performance |
-| `mart_delivery_performance` | on-time rate, average delivery and approval time, by state and month (D9) |
-| `mart_customer_satisfaction` | score distribution, share with comments, score vs lateness |
+| Mart | Grain | Business questions |
+|---|---|---|
+| `mart_sales` | day × customer state | orders, GMV, average order value, items per order, cancellations, period-over-period |
+| `mart_sales_by_category` | day × customer state × category | GMV and items by category (no order count: an order can span categories) |
+| `mart_customers` | person with a sales order | repeat-purchase rate, lifetime GMV, lifetime value by cohort |
+| `mart_products` | product | revenue and volume, price band, review score |
+| `mart_sellers` | seller × month | GMV, orders, late rate, review score |
+| `mart_delivery_performance` | day × customer state | on-time rate, average delivery and approval time (D9) |
+| `mart_customer_satisfaction` | day × customer state × score × delivery status | score distribution, share with comments, score vs lateness |
 
 Every KPI is defined in `docs/metrics.md`: formula, grain, exclusions (D6 orders without
 items, D8 flagged dates), date logic (purchase date by default) and the default reporting
@@ -67,7 +69,13 @@ window, 2017-01-01 to 2018-08-31 (D11). Marts are tested by reconciling back to 
 - Snapshot of order status: the one entity whose changes over time are meaningful.
 - Macro for the deduplication block repeated across the staging models.
 
-## Open choices (proposed default first)
+## Choices made (2026-12-04)
 
-1. `mart_sales` grain: **daily** (Power BI rolls up to any period) or monthly.
-2. Seller analysis: **inside `mart_products`** (the spec has no seller mart) or a separate `mart_sellers`.
+1. `mart_sales` grain: **daily**. Power BI rolls up to any period through `dim_date`.
+2. Seller analysis: **separate `mart_sellers`**, so each mart answers one question at one grain.
+3. Categories: **own mart** (`mart_sales_by_category`) with GMV and items only. 786 orders (0.8%)
+   have items in more than one category, so an order count by category overcounts.
+4. Sales scope: canceled and unavailable orders are **not** sales (see `docs/metrics.md`).
+5. Facts carry the customer state at order time, so sales are attributed to where they shipped.
+6. No monthly retention mart for now: month-1 retention is about 0.5%, so repeat rate and LTV
+   by cohort (both from `mart_customers`) cover the customer questions.

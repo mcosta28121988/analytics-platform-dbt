@@ -2,9 +2,24 @@
 
 _Updated at the end of every work session._
 
-## Current phase: 6, core star schema (branch `feature/phase-6-core`)
+## Current phase: 7, business marts (branch `feature/phase-7-marts`)
 
-### Phase 6: built and validated (2026-12-04), not committed
+### Phase 7: built and validated (2026-12-04), not committed
+- [x] `docs/metrics.md`: every KPI with formula, grain, exclusions and date logic; marts store sums and counts only
+- [x] Decisions: daily sales grain, separate `mart_sellers`, category sales in their own mart, canceled/unavailable orders are not sales (model_plan.md)
+- [x] Facts: `customer_state` at order time and `is_sales_order` (rule in the `non_sales_order_statuses` var, one macro)
+- [x] `mart_sales` (day × state): 98,199 sales orders, GMV R$15,735,527.03 (equal to staging), 1,234 canceled (1.24%), AOV R$160.24
+- [x] `mart_sales_by_category` (day × state × category): GMV and items equal `mart_sales`
+- [x] `mart_customers` (person with a sales order): 94,983 customers (1,113 people never had a sales order), 2,637 repeat buyers (2.78%), both equal to a staging query
+- [x] Monthly retention mart dropped from scope: month-1 retention of the 2017 cohorts is 0.52%; LTV by cohort comes from `mart_customers`
+- [x] `mart_products` (product): all 32,951 products, 112,101 sales items and GMV equal to `fct_order_items`; price bands from the `price_band_edges` var (one macro); 222 products in `no sales`
+- [x] `mart_sellers` (seller × month): 3,053 sellers with sales (the other 42 only had canceled or unavailable orders); items and GMV equal the facts; 99,542 seller-order pairs for 98,199 orders, because multi-seller orders count for each seller; late rate 6.69%
+- [x] `mart_delivery_performance` (day × state, sales orders): 6,534 late of 96,470 measurable (6.77%, D9), average delivery 12.56 days, 11.88 days before the estimate, approval 0.43 days
+- [x] `mart_customer_satisfaction` (day × state × score × delivery status, every reviewed order): 98,673 reviewed orders, average 4.09 (equal to staging); on-time 4.29, late 2.27, 1-star share 6.6% on time vs 53.8% late
+- [x] Full `dbt build`: 26 models, 287 tests, 1 seed, 0 failures (5 known D10 warnings); SQLFluff and pre-commit clean
+- [ ] Commit, PR into main, merge
+
+### Phase 6: complete (2026-12-04), merged (PR #6)
 - [x] Seed `product_category_translations_added`: the 2 missing English category names (D5), tested never to override Olist's
 - [x] `dim_date`: 1,096 days (2016-01-01 to 2018-12-31), no gaps, covers every purchase date; Monday week start independent of `WEEK_START`
 - [x] `dim_products`: 32,951 products (equal to raw); English name from Olist 32,328, seed 13, `unknown` 610; `category_name_source` keeps our additions visible
@@ -14,7 +29,7 @@ _Updated at the end of every work session._
 - [x] `fct_order_items`: 112,650 items; price and freight equal staging to the cent; GMV equals `fct_orders`; carries person, status and purchase date so it never needs a fact-to-fact join
 - [x] Relationship test from every fact key to its dimension, and from every date to `dim_date`
 - [x] Full `dbt build`: 19 models, 227 tests, 1 seed, 0 failures (5 known D10 warnings); SQLFluff and pre-commit clean
-- [ ] Commit, PR into main, merge
+- [x] Commit, PR into main, merge
 
 ### Phase 5: complete (2026-12-03), merged (PR #5)
 - [x] dbt profile reads project-namespaced `DBT_OLIST_*` variables; `scripts/set-user-env.ps1` for the dbt VS Code extension
@@ -105,6 +120,10 @@ _Updated at the end of every work session._
 | 2026-12-04 | Seller and customer activity dates use every order, any status: the purchase date never changes, a status can | dim_sellers.sql, dim_customers.sql |
 | 2026-12-04 | Customer location = latest order; facts keep every order and flag D6/D8 cases, marts decide exclusions | dim_customers.sql, fct_orders.sql |
 | 2026-12-04 | `fct_order_items` carries person, status and purchase date, so Power BI never joins one fact to another | fct_order_items.sql |
+| 2026-12-04 | Sales = orders with items, not canceled or unavailable; one flag (`is_sales_order`) every mart filters on | metrics.md, dbt_project.yml |
+| 2026-12-04 | Marts store sums and counts only; Power BI computes every ratio as a ratio of sums | metrics.md |
+| 2026-12-04 | Sales by state use the state on the order, not the person's latest state | fct_orders.sql |
+| 2026-12-04 | Dev schema comes from `DBT_OLIST_DEV_SCHEMA` with no default, so a missing value stops dbt instead of building into another developer's schema | transform/README.md |
 
 ## Environment notes
 - `dbt --version` = 2.0.11, which is **dbt Fusion** (Rust engine, dbt Core v2); key-pair auth confirmed working. 2.0.13 is available (`dbt system update`), not applied yet.

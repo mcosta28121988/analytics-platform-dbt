@@ -5,7 +5,8 @@
 #   .\scripts\set-user-env.ps1            # set (then restart VS Code completely)
 #   .\scripts\set-user-env.ps1 -Remove    # remove them again
 #
-# Only DBT_OLIST_* names are written, derived from the SNOWFLAKE_* values in .env.
+# Only DBT_OLIST_* names are written, derived from the SNOWFLAKE_* values in .env
+# (DBT_OLIST_DEV_SCHEMA is copied as is).
 # Generic SNOWFLAKE_* names must not be set user-wide: other projects on the same
 # machine read those names, and python-dotenv does not override variables that
 # already exist, so a user-wide value would silently replace their own .env.
@@ -21,6 +22,7 @@ $map = [ordered]@{
     SNOWFLAKE_USER                   = "DBT_OLIST_USER"
     SNOWFLAKE_PRIVATE_KEY_PATH       = "DBT_OLIST_PRIVATE_KEY_PATH"
     SNOWFLAKE_PRIVATE_KEY_PASSPHRASE = "DBT_OLIST_PRIVATE_KEY_PASSPHRASE"
+    DBT_OLIST_DEV_SCHEMA             = "DBT_OLIST_DEV_SCHEMA"
 }
 
 if ($Remove) {

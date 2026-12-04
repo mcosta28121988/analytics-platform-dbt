@@ -1,0 +1,42 @@
+version: 2
+
+# Operations marts for Power BI. KPI definitions are in docs/metrics.md.
+
+models:
+  - name: mart_delivery_performance
+    description: >
+      Delivery performance per purchase day and customer state (state on the
+      order), from sales orders. Late rate = late_order_count /
+      measurable_order_count (D9); on-time rate = 1 - late rate. Average
+      delivery days = delivery_days_total / measurable_order_count; average
+      approval days = approval_days_total / approved_order_count.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [purchase_date, customer_state]
+    columns:
+      - name: purchase_date
+        description: Purchase day; joins to dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: customer_state
+        description: Customer state on the order.
+        data_tests: [not_null]
+      - name: order_count
+        description: Sales orders. Additive.
+      - name: measurable_order_count
+        description: Delivered orders with a delivery date on or after purchase (D9). Denominator of late rate, delivery days and days vs estimate. Additive.
+      - name: late_order_count
+        description: Measurable orders delivered after the estimated date. Additive.
+      - name: approved_order_count
+        description: Orders with an approval time. Denominator of average approval days. Additive.
+      - name: delivery_days_total
+        description: Sum of purchase-to-delivery days over measurable orders. Divide by measurable_order_count.
+      - name: days_vs_estimate_total
+        description: Sum of delivery date minus estimated date, in days (negative = early). Divide by measurable_order_count.
+      - name: approval_days_total
+        description: Sum of purchase-to-approval days. Divide by approved_order_count.

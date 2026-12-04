@@ -41,3 +41,12 @@ vars:
   # Default KPI reporting window: the months with dense data (D11).
   reporting_window_start: "2017-01-01"
   reporting_window_end: "2018-08-31"
+
+  # Order statuses that are not sales (metrics.md): a canceled or unavailable
+  # order is not revenue. Orders still in progress count.
+  non_sales_order_statuses: ["canceled", "unavailable"]
+
+  # Price bands for mart_products (metrics.md), in BRL: a product's band comes
+  # from its average item price on sales orders. Edges give the bands under 50,
+  # 50-100, 100-200, 200-500 and 500 and over (about 11k/9k/8k/4k/1.5k products).
+  price_band_edges: [50, 100, 200, 500]
