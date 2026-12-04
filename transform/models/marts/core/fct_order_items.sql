@@ -23,6 +23,7 @@ customer_orders as (
     select
         order_id,
         customer_unique_id,
+        customer_state,
         order_status,
         is_repeat_order,
         purchase_date
@@ -42,6 +43,8 @@ final as (
 
         -- strings
         customer_orders.order_status,
+        -- location on this order, not the person's latest (metrics.md)
+        customer_orders.customer_state,
 
         -- numerics: money in BRL (additive); GMV per item, as in D7
         order_items.item_number,
@@ -50,7 +53,10 @@ final as (
         order_items.price
         + order_items.freight_value as gross_merchandise_value,
 
-        -- booleans
+        -- booleans: an item has an order, so only the status decides
+        -- whether it is a sale (same rule as fct_orders.is_sales_order)
+        customer_orders.order_status not in ({{ non_sales_order_statuses() }})
+            as is_sales_order,
         customer_orders.is_repeat_order,
 
         -- dates: purchase_date links to dim_date

@@ -15,6 +15,7 @@ customer_orders as (
     select
         order_id,
         customer_unique_id,
+        customer_state,
         customer_order_number,
         customer_purchase_number,
         days_since_previous_order,
@@ -33,6 +34,8 @@ final as (
 
         -- strings
         orders.order_status,
+        -- location on this order, not the person's latest (metrics.md)
+        customer_orders.customer_state,
         orders.main_payment_type,
         orders.payment_reconciliation_status,
 
@@ -71,6 +74,14 @@ final as (
         orders.has_voucher_payment,
         orders.has_review_comment,
         orders.has_mixed_review_scores,
+
+        -- booleans: sales scope, the one definition every mart uses
+        -- (metrics.md): has items and is not canceled or unavailable
+        coalesce(
+            orders.has_items
+            and orders.order_status not in ({{ non_sales_order_statuses() }}),
+            false
+        ) as is_sales_order,
 
         -- booleans: customer
         customer_orders.is_repeat_order,

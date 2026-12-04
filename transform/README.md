@@ -22,7 +22,7 @@ Runs on **dbt Fusion** (`dbt --version` → 2.0.x). It reads `OLIST_RAW.OLIST` a
          role: OLIST_TRANSFORMER_DEV
          warehouse: OLIST_TRANSFORMING_WH
          database: OLIST_ANALYTICS_DEV
-         schema: "{{ env_var('DBT_DEV_SCHEMA', 'dbt_mcosta') }}"
+         schema: "{{ env_var('DBT_OLIST_DEV_SCHEMA') }}"
          threads: 4
          query_tag: dbt_olist_dev
    ```
@@ -30,6 +30,11 @@ Runs on **dbt Fusion** (`dbt --version` → 2.0.x). It reads `OLIST_RAW.OLIST` a
    The profile reads project-namespaced `DBT_OLIST_*` names, not the generic `SNOWFLAKE_*`
    names in `.env`. That way a user-wide setting (step 3) can never replace the Snowflake
    settings of another project on the same machine.
+
+   Every developer builds into their own schema in `OLIST_ANALYTICS_DEV`, named by
+   `DBT_OLIST_DEV_SCHEMA` in `.env` (e.g. `dbt_jsmith`). The profile has no default on
+   purpose: if the variable is missing, dbt stops with an error instead of building
+   into another developer's schema.
 
 2. dbt does not read `.env` itself. Load it into each new PowerShell terminal (this also
    sets the `DBT_OLIST_*` names from the `SNOWFLAKE_*` values):

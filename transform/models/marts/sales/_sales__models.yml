@@ -1,0 +1,79 @@
+version: 2
+
+# Sales marts for Power BI. KPI definitions are in docs/metrics.md. Marts keep
+# every date; the reporting window (D11) is a Power BI filter through dim_date.
+# Measures are sums and counts only, so every ratio is a ratio of sums.
+
+models:
+  - name: mart_sales
+    description: >
+      Sales per purchase day and customer state (state on the order). Order
+      counts cover every order placed; item, money and order_count columns
+      cover sales orders only (fct_orders.is_sales_order). AOV =
+      gross_merchandise_value / order_count; cancellation rate =
+      canceled_order_count / placed_order_count.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [purchase_date, customer_state]
+    columns:
+      - name: purchase_date
+        description: Purchase day; joins to dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: customer_state
+        description: Customer state on the order.
+        data_tests: [not_null]
+      - name: placed_order_count
+        description: Every order placed, any status. Denominator of the cancellation rate. Additive.
+      - name: order_count
+        description: Sales orders. Additive.
+      - name: canceled_order_count
+        description: Canceled or unavailable orders (non_sales_order_statuses var). Additive.
+      - name: item_count
+        description: Items on sales orders. Additive.
+      - name: items_subtotal
+        description: Item prices on sales orders, BRL, excluding freight. Additive.
+      - name: freight_total
+        description: Freight on sales orders, BRL. Additive.
+      - name: gross_merchandise_value
+        description: GMV of sales orders, BRL (D7). The revenue measure. Additive.
+
+  - name: mart_sales_by_category
+    description: >
+      Sales per purchase day, customer state and product category, from the
+      items of sales orders. GMV and items only: 786 orders (0.8%) have items
+      in more than one category, so an order count would overcount across
+      categories. Use mart_sales for orders and AOV.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              [purchase_date, customer_state, product_category_name_english]
+    columns:
+      - name: purchase_date
+        description: Purchase day; joins to dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: customer_state
+        description: Customer state on the order.
+        data_tests: [not_null]
+      - name: product_category_name_english
+        description: English category from dim_products ('unknown' when the product has none, D5).
+        data_tests: [not_null]
+      - name: item_count
+        description: Items sold. Additive.
+      - name: price_total
+        description: Item prices, BRL, excluding freight. Additive.
+      - name: freight_total
+        description: Freight, BRL. Additive.
+      - name: gross_merchandise_value
+        description: price_total + freight_total, BRL (D7). Additive.

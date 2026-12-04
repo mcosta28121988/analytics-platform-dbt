@@ -1,0 +1,115 @@
+version: 2
+
+# Product and seller marts for Power BI. KPI definitions are in docs/metrics.md.
+
+models:
+  - name: mart_products
+    description: >
+      One row per product (every product in dim_products), with lifetime sales
+      from the items of sales orders. Average item price = price_total /
+      item_count; average review score = review_score_total /
+      reviewed_item_count. Products sold only on canceled or unavailable
+      orders have zero sales and the price band 'no sales'.
+    columns:
+      - name: product_id
+        description: Primary key; joins to dim_products.
+        data_tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('dim_products')
+                field: product_id
+      - name: product_category_name_english
+        description: English category from dim_products ('unknown' when none, D5).
+        data_tests: [not_null]
+      - name: category_name_source
+        description: Where the English category comes from (olist, added, no_category).
+      - name: price_band
+        description: >
+          Band of the product's average item price on sales orders, BRL:
+          under 50, 50-100, 100-200, 200-500, 500 and over (price_band_edges
+          var), or 'no sales'. A product stays in one band.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  ['no sales', 'under 50', '50-100', '100-200', '200-500', '500 and over']
+      - name: price_band_sort
+        description: Sort order of price_band (0 = no sales, 1 = lowest band). Set it as the band's sort column in Power BI.
+        data_tests: [not_null]
+      - name: product_photo_count
+        description: Photos in the listing.
+      - name: product_weight_g
+        description: Package weight in grams.
+      - name: item_count
+        description: Items sold on sales orders. Additive.
+      - name: order_count
+        description: Sales orders containing the product. Non-additive across products (an order with 2 products counts for both).
+      - name: price_total
+        description: Item prices on sales orders, BRL, excluding freight. Additive.
+      - name: freight_total
+        description: Freight on sales orders, BRL. Additive.
+      - name: gross_merchandise_value
+        description: price_total + freight_total, BRL (D7). Additive.
+      - name: reviewed_item_count
+        description: Items whose order has a review score. Denominator of the average score. Additive.
+      - name: review_score_total
+        description: Sum of the order review scores over the product's items. Additive; divide by reviewed_item_count.
+
+  - name: mart_sellers
+    description: >
+      Seller performance per purchase month, from the seller's own items on
+      sales orders; only months in which the seller sold appear. Late rate =
+      late_order_count / measurable_order_count; average review score =
+      review_score_total / reviewed_order_count. An order with items from 2
+      sellers counts for both, so order-based counts are non-additive across
+      sellers; money and item counts are additive.
+    data_tests:
+      - unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [seller_id, purchase_month]
+    columns:
+      - name: seller_id
+        description: Joins to dim_sellers.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_sellers')
+                field: seller_id
+      - name: seller_state
+        description: Seller's state, from dim_sellers.
+        data_tests: [not_null]
+      - name: purchase_month
+        description: First day of the purchase month; joins to dim_date.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: calendar_date
+      - name: item_count
+        description: The seller's items sold. Additive.
+      - name: price_total
+        description: Item prices, BRL, excluding freight. Additive.
+      - name: freight_total
+        description: Freight, BRL. Additive.
+      - name: gross_merchandise_value
+        description: price_total + freight_total, BRL (D7). Additive.
+      - name: order_count
+        description: Sales orders with at least one of the seller's items. Non-additive across sellers.
+        data_tests:
+          - not_null
+          - accepted_range:
+              arguments:
+                min_value: 1
+      - name: measurable_order_count
+        description: Of those, orders whose delivery can be measured (D9). Denominator of the late rate.
+      - name: late_order_count
+        description: Of the measurable orders, those delivered after the estimate (D9).
+      - name: reviewed_order_count
+        description: Orders with a review score. Denominator of the average score.
+      - name: review_score_total
+        description: Sum of the order review scores; divide by reviewed_order_count.
