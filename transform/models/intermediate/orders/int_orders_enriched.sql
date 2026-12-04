@@ -3,6 +3,12 @@
 -- (D9) and a payment-vs-GMV reconciliation status (D7).
 -- Every order is kept. A duration is null when its two timestamps are in an
 -- impossible order, so a flagged order drops out only of the KPI it breaks.
+--
+-- A table, not a view (docs/performance.md): it joins four models over RAW
+-- and is read by fct_orders and 23 tests. As a view, each of those reads
+-- recomputed the whole join.
+
+{{ config(materialized='table') }}
 
 with orders as (
 

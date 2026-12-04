@@ -19,9 +19,12 @@ aggregated as (
 
 )
 
+-- one column per side, so a failure can be stored as a table
 select
-    staging.*,
-    aggregated.*
+    staging.review_count as staging_review_count,
+    aggregated.review_count as aggregated_review_count,
+    staging.order_count as staging_order_count,
+    aggregated.order_count as aggregated_order_count
 from staging
 cross join aggregated
 where

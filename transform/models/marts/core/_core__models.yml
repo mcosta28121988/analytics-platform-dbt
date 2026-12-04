@@ -109,6 +109,10 @@ models:
       seller has at least one order item. 42 sellers only ever had canceled or
       unavailable orders; they stay in the dimension because their items are
       in the facts.
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "first_order_date <= last_order_date"
     columns:
       - name: seller_id
         description: Primary key. Olist's seller id (an anonymised hash).
@@ -149,6 +153,18 @@ models:
       taken from the person's latest order, because people move. Purchase
       history counts every order whatever its status, the same rule as
       int_customer_orders.
+    data_tests:
+      - expression_is_true:
+          arguments:
+            expression: "first_order_date <= last_order_date"
+      # purchases are a subset of orders
+      - expression_is_true:
+          arguments:
+            expression: "lifetime_purchase_count <= lifetime_order_count"
+      # one location per order
+      - expression_is_true:
+          arguments:
+            expression: "distinct_zip_code_prefix_count <= lifetime_order_count"
     columns:
       - name: customer_unique_id
         description: Primary key. The person (D3).
@@ -205,6 +221,29 @@ models:
       marts decide what to exclude, so totals here always reconcile to the
       source. Money columns are additive; durations and review score are not
       (average only).
+    data_tests:
+      # GMV is the items plus their freight
+      - expression_is_true:
+          arguments:
+            expression: "gross_merchandise_value = items_subtotal + freight_total"
+      - expression_is_true:
+          arguments:
+            expression: "product_count <= item_count"
+      - expression_is_true:
+          arguments:
+            expression: "seller_count <= item_count"
+      # only a measurable delivery can be late
+      - expression_is_true:
+          arguments:
+            expression: "not is_late or is_delivery_measurable"
+      # a sale has items
+      - expression_is_true:
+          arguments:
+            expression: "not is_sales_order or has_items"
+      # purchases are a subset of orders
+      - expression_is_true:
+          arguments:
+            expression: "customer_purchase_number <= customer_order_number"
     columns:
       - name: order_id
         description: Primary key. Olist's order id.
@@ -436,6 +475,14 @@ models:
       - unique_combination_of_columns:
           arguments:
             combination_of_columns: [order_id, status_sequence]
+      # a status lasts at least one day
+      - expression_is_true:
+          arguments:
+            expression: "valid_to > valid_from"
+      # only the open interval is current
+      - expression_is_true:
+          arguments:
+            expression: "is_current = (valid_to is null)"
     columns:
       - name: order_id
         description: Joins to fct_orders.

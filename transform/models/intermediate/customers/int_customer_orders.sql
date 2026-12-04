@@ -5,6 +5,12 @@
 -- A repeat is a new purchase, not a new order: Olist sometimes splits one
 -- checkout into several orders with the same purchase timestamp, so those
 -- share a customer_purchase_number and do not count as repeats.
+--
+-- A table, not a view (docs/performance.md): it is read by three models and
+-- 17 tests, and as a view each of those reads recomputed the window
+-- functions over every order.
+
+{{ config(materialized='table') }}
 
 with orders as (
 

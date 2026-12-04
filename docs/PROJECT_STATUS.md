@@ -2,9 +2,23 @@
 
 _Updated at the end of every work session._
 
-## Current phase: 8, daily replay (branch `feature/phase-8-replay`)
+## Current phase: 9, data quality and documentation (branch `feature/phase-9-quality`)
 
-### Phase 8: built and validated (2026-12-04), not committed
+### Phase 9: built and validated (2026-12-05), not committed
+- [x] Coverage closed: the 4 undocumented id columns in staging described; every column of all 28 models in the warehouse matches its YAML (0 missing either way)
+- [x] `scripts/check_model_coverage.py` in pre-commit: every model and listed column has a description and every model a primary-key test (it fails on the old files with exactly the 4 gaps)
+- [x] Generic test `expression_is_true`: 33 row-level business rules on facts, dimensions and marts (parts within their whole, GMV = price + freight, `valid_to` > `valid_from`), all checked against the data first (0 violations)
+- [x] Enforced contracts on the 7 marts: 67 columns with declared types (counts `number(38,0)`, money and day totals `number(38,2)`); a renamed column fails the build before the table is replaced
+- [x] Reconciliation tests store their failing rows in `<schema>_test_failures`; the 3 aggregate reconciliations return one named column per side
+- [x] Fanout demonstrated in a throwaway schema: a duplicated review join (551 extra rows, GMV +R$72,319.08) failed 2 intermediate tests and dbt skipped everything downstream; without those, 7 mart-level tests still failed. Business rules and mart-to-mart reconciliations did not catch it (documented)
+- [x] `docs/data_quality.md`: test inventory, strategy by layer, severity policy, the 11 fanout and aggregation risks with the tests that guard them
+- [x] dbt docs: overview page; site generated (`dbt docs generate`); screenshots in `docs/images/`
+- [x] Performance measured from `run_results.json` and query history (`docs/performance.md`): compilation exceeded execution, and `int_orders_enriched` (a view) took a quarter of all test time. It and `int_customer_orders` are now tables: Snowflake execution -22%, compilation -32%, data scanned -30% (two builds each)
+- [x] Incremental `fct_order_items` timed against a full refresh: the refresh is faster at 112,649 rows; kept incremental, break-even documented
+- [x] Full `dbt build`: 28 models, 334 tests, 1 seed, 0 failures (5 known D10/D5 warnings); ruff, SQLFluff, pre-commit clean
+- [ ] Commit, PR into main, merge
+
+### Phase 8: complete (2026-12-04), merged (PR #8)
 - [x] Replay window: opening history as of 2018-06-30, daily batches 2018-07-01 to 2018-08-31; `OLIST_RAW.OLIST` rebuilt for the replay
 - [x] ADR 0003 (replay semantics) accepted
 - [x] `olist_ingest.replay`: opening history + 62 daily batches (64 MB, gitignored), deterministic (byte-identical on regeneration)
@@ -19,7 +33,7 @@ _Updated at the end of every work session._
 - [x] Incremental `fct_order_items` proven: two incremental runs with zero lookback (the second step reprocessed 7,077 items: 4,850 new, 2,227 whose order changed) equal a full rebuild row for row (112,649 rows, 0 differences)
 - [x] Replay vs Phase 7, every difference explained: 20 orders purchased after 2018-08-31 (one sales order, R$166.46); 59 orders still in transit on 2018-08-31 (all delivered late in the snapshot); D8 flags unchanged (1,396)
 - [x] Full `dbt build`: 28 models, 301 tests, 1 seed, 0 failures (5 known D10 warnings); ruff, SQLFluff, pre-commit clean
-- [ ] Commit, PR into main, merge
+- [x] Commit, PR into main, merge
 
 ### Phase 7: complete (2026-12-04), merged (PR #7)
 - [x] `docs/metrics.md`: every KPI with formula, grain, exclusions and date logic; marts store sums and counts only

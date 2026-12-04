@@ -26,6 +26,15 @@ models:
     marts:
       +materialized: table
 
+# Reconciliation tests compare a model with its source. When one fails, the rows
+# behind the failure are kept in <dev schema>_test_failures for investigation,
+# one table per test, replaced on every run. Other tests only report a count.
+data_tests:
+  olist:
+    reconciliation:
+      +store_failures: true
+      +schema: test_failures
+
 # Project variables: business thresholds live here, in one place, not inside SQL.
 vars:
   # Payment total vs GMV: differences up to this amount (BRL) are rounding, not a

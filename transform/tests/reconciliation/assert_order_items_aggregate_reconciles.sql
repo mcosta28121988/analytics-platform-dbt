@@ -23,9 +23,16 @@ aggregated as (
 
 )
 
+-- one column per side, so a failure can be stored as a table
 select
-    staging.*,
-    aggregated.*
+    staging.item_count as staging_item_count,
+    aggregated.item_count as aggregated_item_count,
+    staging.order_count as staging_order_count,
+    aggregated.order_count as aggregated_order_count,
+    staging.items_subtotal as staging_items_subtotal,
+    aggregated.items_subtotal as aggregated_items_subtotal,
+    staging.freight_total as staging_freight_total,
+    aggregated.freight_total as aggregated_freight_total
 from staging
 cross join aggregated
 where

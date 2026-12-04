@@ -112,6 +112,7 @@ models:
         description: Primary key, `<order_id>-<item_number>`.
         data_tests: [not_null, unique]
       - name: order_id
+        description: The order the item belongs to.
         data_tests:
           - not_null
           - relationships:
@@ -119,6 +120,7 @@ models:
                 to: ref('stg_olist__orders')
                 field: order_id
       - name: product_id
+        description: The product sold.
         data_tests:
           - not_null
           - relationships:
@@ -126,6 +128,7 @@ models:
                 to: ref('stg_olist__products')
                 field: product_id
       - name: seller_id
+        description: The seller who fulfils the item.
         data_tests:
           - not_null
           - relationships:
@@ -323,6 +326,7 @@ models:
         description: Review identifier. Not unique on its own (D1).
         data_tests: [not_null]
       - name: order_id
+        description: The order the review is about.
         data_tests:
           - not_null
           - relationships:

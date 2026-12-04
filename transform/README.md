@@ -59,7 +59,13 @@ Runs on **dbt Fusion** (`dbt --version` → 2.0.x). It reads `OLIST_RAW.OLIST` a
 dbt debug                          # connection + profile check
 dbt parse; dbt compile             # project resolves
 dbt test --select "source:olist"   # source tests (keys, within-file uniqueness, relationships)
+dbt build                          # every model and test, in dependency order
+dbt source freshness               # has RAW received a batch recently?
+dbt docs generate; dbt docs serve  # docs site with lineage, on http://127.0.0.1:8580
 ```
+
+Reconciliation tests keep their failing rows in `<schema>_test_failures`
+(docs/data_quality.md).
 
 ## Layout
 
@@ -69,7 +75,9 @@ dbt test --select "source:olist"   # source tests (keys, within-file uniqueness,
 | `models/staging/` | One view per source, typed and renamed (Phase 4) |
 | `models/intermediate/` | Reusable joins and aggregations to order grain (Phase 5) |
 | `models/marts/` | Dimensions, facts and KPI marts as tables (Phases 6-7) |
-| `tests/generic/` | Project generic tests (`unique_combination_of_columns`) |
+| `tests/generic/` | Project generic tests (`unique_combination_of_columns`, `accepted_range`, `expression_is_true`) |
+| `tests/reconciliation/` | Singular tests that reconcile each layer with the one below it |
+| `models/overview.md` | Landing page of the dbt docs site |
 
 ## Conventions
 

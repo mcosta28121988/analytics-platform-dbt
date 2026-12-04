@@ -12,12 +12,27 @@ models:
       cover sales orders only (fct_orders.is_sales_order). AOV =
       gross_merchandise_value / order_count; cancellation rate =
       canceled_order_count / placed_order_count.
+    config:
+      contract:
+        enforced: true
     data_tests:
       - unique_combination_of_columns:
           arguments:
             combination_of_columns: [purchase_date, customer_state]
+      # sales and cancellations are disjoint parts of placed orders
+      - expression_is_true:
+          arguments:
+            expression: "order_count + canceled_order_count <= placed_order_count"
+      # every sale has an item
+      - expression_is_true:
+          arguments:
+            expression: "order_count <= item_count"
+      - expression_is_true:
+          arguments:
+            expression: "gross_merchandise_value = items_subtotal + freight_total"
     columns:
       - name: purchase_date
+        data_type: date
         description: Purchase day; joins to dim_date.
         data_tests:
           - not_null
@@ -26,21 +41,29 @@ models:
                 to: ref('dim_date')
                 field: calendar_date
       - name: customer_state
+        data_type: varchar
         description: Customer state on the order.
         data_tests: [not_null]
       - name: placed_order_count
+        data_type: number(38,0)
         description: Every order placed, any status. Denominator of the cancellation rate. Additive.
       - name: order_count
+        data_type: number(38,0)
         description: Sales orders. Additive.
       - name: canceled_order_count
+        data_type: number(38,0)
         description: Canceled or unavailable orders (non_sales_order_statuses var). Additive.
       - name: item_count
+        data_type: number(38,0)
         description: Items on sales orders. Additive.
       - name: items_subtotal
+        data_type: number(38,2)
         description: Item prices on sales orders, BRL, excluding freight. Additive.
       - name: freight_total
+        data_type: number(38,2)
         description: Freight on sales orders, BRL. Additive.
       - name: gross_merchandise_value
+        data_type: number(38,2)
         description: GMV of sales orders, BRL (D7). The revenue measure. Additive.
 
   - name: mart_sales_by_category
@@ -49,13 +72,20 @@ models:
       items of sales orders. GMV and items only: 786 orders (0.8%) have items
       in more than one category, so an order count would overcount across
       categories. Use mart_sales for orders and AOV.
+    config:
+      contract:
+        enforced: true
     data_tests:
       - unique_combination_of_columns:
           arguments:
             combination_of_columns:
               [purchase_date, customer_state, product_category_name_english]
+      - expression_is_true:
+          arguments:
+            expression: "gross_merchandise_value = price_total + freight_total"
     columns:
       - name: purchase_date
+        data_type: date
         description: Purchase day; joins to dim_date.
         data_tests:
           - not_null
@@ -64,16 +94,22 @@ models:
                 to: ref('dim_date')
                 field: calendar_date
       - name: customer_state
+        data_type: varchar
         description: Customer state on the order.
         data_tests: [not_null]
       - name: product_category_name_english
+        data_type: varchar
         description: English category from dim_products ('unknown' when the product has none, D5).
         data_tests: [not_null]
       - name: item_count
+        data_type: number(38,0)
         description: Items sold. Additive.
       - name: price_total
+        data_type: number(38,2)
         description: Item prices, BRL, excluding freight. Additive.
       - name: freight_total
+        data_type: number(38,2)
         description: Freight, BRL. Additive.
       - name: gross_merchandise_value
+        data_type: number(38,2)
         description: price_total + freight_total, BRL (D7). Additive.
